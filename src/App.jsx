@@ -3677,8 +3677,10 @@ function MDDashboard({ user, state, syncFromCloud }) {
     : gDayTotal > 0 ? 100 : 0;
 
   // Month totals — computed directly from state, NOT from counterStats (which uses range filter)
-  const moReps        = state.serviceReports.filter(r=>r.date.startsWith(thisMonth)&&!((state.counters||[]).find(function(c){return c.name==="OFFICE";})||{}).id===r.counterId||r.counterName==="OFFICE");
-  const moOffReps     = state.serviceReports.filter(r=>r.date.startsWith(thisMonth)&&((state.counters||[]).find(function(c){return c.name==="OFFICE";})||{}).id===r.counterId||r.counterName==="OFFICE");
+  const offIdMo = ((state.counters||[]).find(function(c){return c.name==="OFFICE";})||{}).id;
+  const isOfficeRep = function(r){ return (!!offIdMo && r.counterId===offIdMo) || r.counterName==="OFFICE"; };
+  const moReps = state.serviceReports.filter(function(r){ return r.date.startsWith(thisMonth) && !isOfficeRep(r); });
+  const moOffReps = state.serviceReports.filter(function(r){ return r.date.startsWith(thisMonth) && isOfficeRep(r); });
   const gMoSvc        = moReps.flatMap(getEntriesMD).filter(e=>!SALES_WTS_SET.has(e.workTypeName)&&e.type!=="sales").reduce((s,e)=>s+(Number(e.amount)||0),0);
   const moBardahlCo   = moOffReps.flatMap(getEntriesMD).filter(e=>e.workTypeName==="BARDAHL").reduce((s,e)=>s+(Number(e.amount)||0),0);
   const moOtherCo     = moOffReps.flatMap(getEntriesMD).filter(e=>e.workTypeName==="OTHER SALES").reduce((s,e)=>s+(Number(e.amount)||0),0);
@@ -3687,8 +3689,8 @@ function MDDashboard({ user, state, syncFromCloud }) {
   const lastMonthD = new Date(now.getFullYear(), now.getMonth()-1, 1);
   const lastMonth = `${lastMonthD.getFullYear()}-${String(lastMonthD.getMonth()+1).padStart(2,"0")}`;
   const thisMonthRev = gMoTotal;  // Use same computation as displayed Month Total
-  const lastMonthOffReps  = state.serviceReports.filter(r=>r.date.startsWith(lastMonth)&&((state.counters||[]).find(function(c){return c.name==="OFFICE";})||{}).id===r.counterId||r.counterName==="OFFICE");
-  const lastMonthSvcReps   = state.serviceReports.filter(r=>r.date.startsWith(lastMonth)&&r.counterId!==((state.counters||[]).find(function(c){return c.name==="OFFICE";})||{}).id&&r.counterName!=="OFFICE");
+  const lastMonthOffReps = state.serviceReports.filter(function(r){ return r.date.startsWith(lastMonth) && isOfficeRep(r); });
+  const lastMonthSvcReps = state.serviceReports.filter(function(r){ return r.date.startsWith(lastMonth) && !isOfficeRep(r); });
   const lastMonthSvc       = lastMonthSvcReps.flatMap(getEntriesMD).filter(e=>!SALES_WTS_SET.has(e.workTypeName)&&e.type!=="sales").reduce((s,e)=>s+(Number(e.amount)||0),0);
   const lastMonthSalesAmt  = lastMonthOffReps.flatMap(getEntriesMD).filter(e=>["BARDAHL","OTHER SALES"].includes(e.workTypeName)).reduce((s,e)=>s+(Number(e.amount)||0),0);
   const lastMonthRev       = lastMonthSvc + lastMonthSalesAmt;
@@ -3780,9 +3782,9 @@ function MDDashboard({ user, state, syncFromCloud }) {
               </div>
               <Badge color={c.todayAmt>0||c.todayRep?T.grn:T.red}>{c.todayAmt>0||c.todayRep?"✓ Reported":"⏳ Pending"}</Badge>
             </div>
-            <div style={{ fontSize:22, fontWeight:800, color:T.amber, marginBottom:6 }}>{fmtCurr(c.total)}</div>
+            <div style={{ fontSize:10, color:T.txt2, textTransform:"uppercase" }}>Service</div><div style={{ fontSize:22, fontWeight:800, color:T.amber, marginBottom:6 }}>{fmtCurr(c.svcTotal||0)}</div>
             <div style={{ height:5, background:T.surf, borderRadius:3, overflow:"hidden", marginBottom:8 }}>
-              <div style={{ height:"100%", width:Math.round(c.total*100/(maxTotal+0.001))+"%", background:T.amber, borderRadius:3 }}/>
+              <div style={{ height:"100%", width:Math.round((c.svcTotal||0)*100/(maxTotal+0.001))+"%", background:T.amber, borderRadius:3 }}/>
             </div>
             <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:4, fontSize:11, color:T.txt2 }}>
               {c.name==="OFFICE" ? (<>
