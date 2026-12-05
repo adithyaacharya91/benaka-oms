@@ -5925,24 +5925,80 @@ function OfficeSalesEntry({ user, state, setState, toast }) {
   const [bardahl, setBardahl] = useState("");
   const [other, setOther] = useState("");
   const [notes, setNotes] = useState("");
+  const [editId, setEditId] = useState(null);
 
-  const submit = () => {
+  const isSalesRep = function(r){ return (r.entries||[]).some(function(e){ return e.type==="sales"; }); };
+  const salesList = (state.serviceReports||[])
+    .filter(function(r){ return isSalesRep(r) && (r.counterName==="OFFICE" || String(r.id||"").indexOf("sr_sales_office_")===0); })
+    .sort(function(a,b){ return String(b.date).localeCompare(String(a.date)); })
+    .slice(0,40);
+
+  const resetForm = function(){ setEditId(null); setBardahl(""); setOther(""); setNotes(""); setDate(today()); };
+
+  const startEdit = function(r){
+    const b = (r.entries||[]).find(function(e){ return e.workTypeName==="BARDAHL"; });
+    const o = (r.entries||[]).find(function(e){ return e.workTypeName==="OTHER SALES"; });
+    setEditId(r.id); setDate(r.date);
+    setBardahl(b ? String(b.amount) : ""); setOther(o ? String(o.amount) : ""); setNotes(r.notes||"");
+    if (typeof window!=="undefined") window.scrollTo(0,0);
+  };
+
+  const saveRow = function(row){
+    return fetch(SUPABASE_URL+"/rest/v1/service_reports",{
+      method:"POST",
+      headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY,"Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=minimal"},
+      body:JSON.stringify([row])
+    });
+  };
+
+  const submit = function(){
     if (!bardahl && !other) { toast.show("Enter at least one sales amount","error"); return; }
     const entries = [];
     if (Number(bardahl)>0) entries.push({workTypeId:"wt_bardahl",workTypeName:"BARDAHL",amount:Number(bardahl),type:"sales",vehicles:0,rate:0});
     if (Number(other)>0)   entries.push({workTypeId:"wt_other",workTypeName:"OTHER SALES",amount:Number(other),type:"sales",vehicles:0,rate:0});
+    const total = entries.reduce(function(s,x){ return s+x.amount; },0);
+
+    if (editId) {
+      const existing = (state.serviceReports||[]).find(function(r){ return r.id===editId; }) || {};
+      const updated = Object.assign({}, existing, {
+        id: editId, date: date, supervisorId: existing.supervisorId||user.id,
+        counterId:"c1", counterName:"OFFICE", entries: entries,
+        counters:[{counterName:"OFFICE", entries: entries}], totalAmount: total,
+        notes: notes, status:"submitted", submittedBy: existing.submittedBy||user.id
+      });
+      setState(function(p){ return Object.assign({}, p, { serviceReports: (p.serviceReports||[]).map(function(r){ return r.id===editId ? updated : r; }) }); });
+      saveRow({ id: updated.id, date: updated.date, supervisor_id: updated.supervisorId, counter_id:"c1", counter_name:"OFFICE",
+        submitted_at: updated.submittedAt||"", counters: updated.counters, entries: entries, total_amount: total,
+        notes: notes, status:"submitted" }).catch(console.error);
+      toast.show("Sales entry updated ✅");
+      resetForm();
+      return;
+    }
+
     const report = {
       id: "sr_sales_office_"+date+"_"+Date.now(),
-      date, supervisorId:user.id, counterId:"c1", counterName:"OFFICE",
+      date: date, supervisorId:user.id, counterId:"c1", counterName:"OFFICE",
       submittedAt: new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}),
-      entries, counters:[{counterName:"OFFICE",entries}],
-      totalAmount: entries.reduce((s,e)=>s+e.amount,0),
-      notes, status:"submitted", submittedBy:user.id,
+      entries: entries, counters:[{counterName:"OFFICE", entries: entries}],
+      totalAmount: total, notes: notes, status:"submitted", submittedBy:user.id
     };
-    setState(p=>({...p,serviceReports:[...p.serviceReports,report]}));
-    DB.upsertReport(report).catch(console.error);
+    setState(function(p){ return Object.assign({}, p, { serviceReports: [...(p.serviceReports||[]), report] }); });
+    saveRow({ id: report.id, date: report.date, supervisor_id: report.supervisorId, counter_id:"c1", counter_name:"OFFICE",
+      submitted_at: report.submittedAt, counters: report.counters, entries: entries, total_amount: total,
+      notes: notes, status:"submitted" }).catch(console.error);
     toast.show("Sales entry saved ✅");
-    setBardahl(""); setOther(""); setNotes("");
+    resetForm();
+  };
+
+  const removeRow = function(r){
+    if (!confirm("Delete the sales entry for "+r.date+" (₹"+Number(r.totalAmount||0)+")?")) return;
+    setState(function(p){ return Object.assign({}, p, { serviceReports: (p.serviceReports||[]).filter(function(x){ return x.id!==r.id; }) }); });
+    fetch(SUPABASE_URL+"/rest/v1/service_reports?id=eq."+r.id,{
+      method:"DELETE",
+      headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY}
+    }).catch(console.error);
+    if (editId===r.id) resetForm();
+    toast.show("Sales entry deleted");
   };
 
   return (
@@ -5950,32 +6006,61 @@ function OfficeSalesEntry({ user, state, setState, toast }) {
       <div style={{fontSize:18,fontWeight:800,marginBottom:6}}>Sales Entry</div>
       <div style={{fontSize:13,color:T.txt2,marginBottom:16}}>Company-level Bardahl and product sales — not linked to any counter or executive</div>
       <Card style={{maxWidth:480}}>
+        {editId && <div style={{fontSize:12,fontWeight:800,color:T.amberD,marginBottom:10}}>✏️ Editing a saved sales entry — save to update it</div>}
         <Input label="Date" type="date" value={date} onChange={setDate}/>
         <div style={{background:T.navyXL,borderRadius:10,padding:16,margin:"14px 0"}}>
           <div style={{fontSize:12,fontWeight:800,color:T.navy,textTransform:"uppercase",marginBottom:12}}>Sales Amounts</div>
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
             <div>
               <label style={{display:"block",fontSize:11,fontWeight:700,color:T.txt2,marginBottom:5,textTransform:"uppercase"}}>Bardahl Sales (₹)</label>
-              <input type="number" value={bardahl} onChange={e=>setBardahl(e.target.value)} min={0} placeholder="0"
+              <input type="number" value={bardahl} onChange={function(e){ setBardahl(e.target.value); }} min={0} placeholder="0"
                 style={{width:"100%",padding:"9px 12px",border:"1px solid "+(bardahl?"#0369A1":T.bdrS),borderRadius:8,fontSize:14,fontFamily:"inherit",outline:"none",boxSizing:"border-box",background:bardahl?"#EFF6FF":"#fff"}}/>
             </div>
             <div>
               <label style={{display:"block",fontSize:11,fontWeight:700,color:T.txt2,marginBottom:5,textTransform:"uppercase"}}>Other Sales (₹)</label>
-              <input type="number" value={other} onChange={e=>setOther(e.target.value)} min={0} placeholder="0"
+              <input type="number" value={other} onChange={function(e){ setOther(e.target.value); }} min={0} placeholder="0"
                 style={{width:"100%",padding:"9px 12px",border:"1px solid "+(other?T.grn:T.bdrS),borderRadius:8,fontSize:14,fontFamily:"inherit",outline:"none",boxSizing:"border-box",background:other?T.grnL:"#fff"}}/>
             </div>
           </div>
-          {(Number(bardahl)+Number(other))>0&&(
+          {(Number(bardahl)+Number(other))>0 && (
             <div style={{marginTop:12,padding:"8px 12px",background:T.amberL,borderRadius:8,display:"flex",justifyContent:"space-between"}}>
               <span style={{fontSize:13,fontWeight:700}}>Total Sales</span>
               <span style={{fontSize:18,fontWeight:800,color:T.amber}}>{fmtCurr(Number(bardahl)+Number(other))}</span>
             </div>
           )}
         </div>
-        <input value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Notes (optional)"
+        <input value={notes} onChange={function(e){ setNotes(e.target.value); }} placeholder="Notes (optional)"
           style={{width:"100%",padding:"8px 12px",border:"1px solid "+T.bdrS,borderRadius:8,fontSize:13,fontFamily:"inherit",outline:"none",marginBottom:14,boxSizing:"border-box"}}/>
-        <Btn onClick={submit} variant="amber">Save Sales Entry</Btn>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          <Btn onClick={submit} variant="amber">{editId ? "Update Sales Entry" : "Save Sales Entry"}</Btn>
+          {editId && <Btn onClick={resetForm} variant="outline">Cancel Edit</Btn>}
+        </div>
       </Card>
+
+      <div style={{marginTop:24}}>
+        <div style={{fontSize:14,fontWeight:800,marginBottom:10}}>Saved Sales Entries</div>
+        {salesList.length===0 && <Card><div style={{textAlign:"center",padding:20,color:T.txt3}}>No sales entries yet.</div></Card>}
+        {salesList.map(function(r){
+          const b = (r.entries||[]).find(function(e){ return e.workTypeName==="BARDAHL"; });
+          const o = (r.entries||[]).find(function(e){ return e.workTypeName==="OTHER SALES"; });
+          return (
+            <Card key={r.id} style={{marginBottom:8,borderLeft:"3px solid "+(editId===r.id?T.amber:T.bdr)}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
+                <div>
+                  <div style={{fontWeight:700,fontSize:13}}>{fmtDate(r.date)}</div>
+                  <div style={{fontSize:12,color:T.txt2,marginTop:2}}>
+                    Bardahl: {fmtCurr(b ? b.amount : 0)} · Other: {fmtCurr(o ? o.amount : 0)} · Total: <b>{fmtCurr(r.totalAmount||0)}</b>
+                  </div>
+                </div>
+                <div style={{display:"flex",gap:6}}>
+                  <Btn onClick={function(){ startEdit(r); }} variant="outline" size="sm">✏️ Edit</Btn>
+                  <Btn onClick={function(){ removeRow(r); }} variant="danger" size="sm">Delete</Btn>
+                </div>
+              </div>
+            </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }
