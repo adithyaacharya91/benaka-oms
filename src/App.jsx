@@ -4,6 +4,36 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 // ─── Supabase client ──────────────────────────────────────────────────────────
 // Supabase credentials — configured for benakaoms project
 const SUPABASE_URL = "https://hrqyuxwpxiffyqolpgdo.supabase.co";
+
+// ─── Global DB write guard: every Supabase POST/PATCH/DELETE is checked ──────
+// If the server rejects a write, log it and alert (throttled) with the reason.
+(function installDbWriteGuard(){
+  if (typeof window === "undefined" || window.__dbGuardInstalled) return;
+  window.__dbGuardInstalled = true;
+  const origFetch = window.fetch.bind(window);
+  let lastAlert = 0;
+  window.fetch = function(url, opts) {
+    const method = ((opts && opts.method) || "GET").toUpperCase();
+    const isWrite = /^(POST|PATCH|DELETE|PUT)$/.test(method) && typeof url === "string" && url.indexOf(SUPABASE_URL) === 0;
+    const p = origFetch(url, opts);
+    if (!isWrite) return p;
+    return p.then(function(res) {
+      if (!res.ok) {
+        res.clone().text().then(function(body) {
+          const table = String(url).split("/rest/v1/")[1] || url;
+          console.error("DB WRITE FAILED", res.status, method, table, body);
+          const now = Date.now();
+          if (now - lastAlert > 8000) {
+            lastAlert = now;
+            window.alert("Database save FAILED (" + res.status + ") on " + table.split("?")[0] + ":\n" + String(body).slice(0, 300) + "\n\nPlease screenshot this and send it to admin.");
+          }
+        }).catch(function(){});
+      }
+      return res;
+    });
+  };
+})();
+
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhycXl1eHdweGlmZnlxb2xwZ2RvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgwMTYzOTMsImV4cCI6MjEwMzU5MjM5M30.EOMujy8n-pHPaBcYj8UZe_u2Bfa3IQ02dRPT_ZioKAs";
 
 const supabase = (() => {
@@ -71,8 +101,19 @@ const DB = {
     return r.json();
   },
   async upsertAttendance(records) {
-    const rows = records.map(a => ({ id: a.id, date: a.date, supervisor_id: a.supervisorId, staff_id: a.staffId, status: a.status, reason: a.reason, marked_at: a.markedAt }));
-    return supabase.from("attendance").upsert(rows);
+    const rows = records.map(a => ({ id: a.id, date: a.date, supervisor_id: a.supervisorId, staff_id: a.staffId, status: a.status, reason: a.reason || null, marked_at: a.markedAt || null }));
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/attendance`, {
+      method: "POST",
+      headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(rows)
+    });
+    if (!res.ok) {
+      const msg = await res.text().catch(() => "");
+      console.error("Attendance save FAILED:", res.status, msg);
+      if (typeof window !== "undefined") window.alert("Attendance was NOT saved to the server (" + res.status + "). Please screenshot this and send to admin.\n\n" + msg.slice(0, 300));
+      throw new Error("attendance save failed " + res.status);
+    }
+    return true;
   },
   // Leaves
   async getLeaves() {
