@@ -101,6 +101,8 @@ const DB = {
     return r.json();
   },
   async upsertAttendance(records) {
+    window.__pendingAtt = window.__pendingAtt || {};
+    records.forEach(a => { window.__pendingAtt[a.id] = a; });
     const rows = records.map(a => ({ id: a.id, date: a.date, supervisor_id: a.supervisorId, staff_id: a.staffId, status: a.status, reason: a.reason || null, marked_at: a.markedAt || null }));
     const res = await fetch(`${SUPABASE_URL}/rest/v1/attendance`, {
       method: "POST",
@@ -113,6 +115,7 @@ const DB = {
       if (typeof window !== "undefined") window.alert("Attendance was NOT saved to the server (" + res.status + "). Please screenshot this and send to admin.\n\n" + msg.slice(0, 300));
       throw new Error("attendance save failed " + res.status);
     }
+    records.forEach(a => { delete window.__pendingAtt[a.id]; });
     return true;
   },
   // Leaves
@@ -625,7 +628,12 @@ function useSupabaseSync(localState, setLocalState) {
           decidedBy: l.decided_by||l.decidedBy,
         })) : p.plannedLeaves,
         serviceReports:    reports.map(mapReport),
-        attendance:        Array.isArray(attendance) && attendance.length > 0 ? attendance.map(mapAtt) : p.attendance,
+        attendance: (function(){
+          const base = Array.isArray(attendance) && attendance.length > 0 ? attendance.map(mapAtt) : p.attendance;
+          const ids = new Set(base.map(a => a.id));
+          const pend = Object.values(window.__pendingAtt || {}).filter(a => !ids.has(a.id));
+          return [...base, ...pend];
+        })(),
         leaves: Array.isArray(leaves) && leaves.length > 0 ? leaves.map(l=>({
           id: l.id,
           userId: l.user_id||l.userId,
@@ -687,7 +695,11 @@ function useSupabaseSync(localState, setLocalState) {
   // Poll every 30 seconds for real-time updates
   useEffect(() => {
     if (!isConfigured) return;
-    const interval = setInterval(syncFromCloud, 30000);
+    const interval = setInterval(function(){
+    syncFromCloud();
+    const pendingAtt = Object.values(window.__pendingAtt || {});
+    if (pendingAtt.length) DB.upsertAttendance(pendingAtt).catch(function(){});
+  }, 30000);
     return () => clearInterval(interval);
   }, [isConfigured, syncFromCloud]);
 
