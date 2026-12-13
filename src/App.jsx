@@ -5,6 +5,31 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 // Supabase credentials — configured for benakaoms project
 const SUPABASE_URL = "https://hrqyuxwpxiffyqolpgdo.supabase.co";
 
+// ─── Paged reader: Supabase returns max 1000 rows per request; fetch every page ──
+function fetchPaged(path, opts) {
+  const rel = String(path).replace(SUPABASE_URL + "/rest/v1/", "");
+  const PAGE = 1000;
+  const run = async function() {
+    let out = [], off = 0;
+    for (;;) {
+      const sep = rel.indexOf("?") >= 0 ? "&" : "?";
+      const r = await fetch(SUPABASE_URL + "/rest/v1/" + rel + sep + "order=id.asc&limit=" + PAGE + "&offset=" + off, opts);
+      if (!r.ok) {
+        if (off === 0 && r.status === 400) return fetch(SUPABASE_URL + "/rest/v1/" + rel, opts); // table without id column
+        return r;
+      }
+      const page = await r.json();
+      if (!Array.isArray(page)) return { ok: true, status: r.status, json: async function(){ return page; } };
+      out = out.concat(page);
+      if (page.length < PAGE) break;
+      off += PAGE;
+    }
+    return { ok: true, status: 200, json: async function(){ return out; } };
+  };
+  return run();
+}
+
+
 // ─── Global DB write guard: every Supabase POST/PATCH/DELETE is checked ──────
 // If the server rejects a write, log it and alert (throttled) with the reason.
 (function installDbWriteGuard(){
@@ -73,7 +98,7 @@ const DB = {
     if (filter.date) url += `&date=eq.${filter.date}`;
     if (filter.supervisorId) url += `&supervisor_id=eq.${filter.supervisorId}`;
     if (filter.fromDate) url += `&date=gte.${filter.fromDate}&date=lte.${filter.toDate||filter.fromDate}`;
-    const r = await fetch(url, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged(url, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     return r.json();
   },
   async upsertReport(report) {
@@ -97,7 +122,7 @@ const DB = {
     let url = `${SUPABASE_URL}/rest/v1/attendance?select=*`;
     if (filter.date) url += `&date=eq.${filter.date}`;
     if (filter.supervisorId) url += `&supervisor_id=eq.${filter.supervisorId}`;
-    const r = await fetch(url, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged(url, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     return r.json();
   },
   async upsertAttendance(records) {
@@ -120,7 +145,7 @@ const DB = {
   },
   // Leaves
   async getLeaves() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/leaves?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("leaves?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const data = await r.json();
     return Array.isArray(data) ? data : [];
   },
@@ -144,7 +169,7 @@ const DB = {
   },
   // Feedback
   async getFeedback() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/feedback?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("feedback?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json();
     return Array.isArray(d) ? d : [];
   },
@@ -176,7 +201,7 @@ const DB = {
   async getCollectionReports(filter={}) {
     let url = `${SUPABASE_URL}/rest/v1/collection_reports?select=*`;
     if (filter.date) url += `&date=eq.${filter.date}`;
-    const r = await fetch(url, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged(url, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json();
     return Array.isArray(d) ? d : [];
     },
@@ -205,7 +230,7 @@ const DB = {
   },
   // Targets
   async getTargets() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/app_targets?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("app_targets?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json(); return Array.isArray(d) ? d : [];
   },
   async upsertTargets(items) {
@@ -242,7 +267,7 @@ const DB = {
   },
   // Holidays
   async getHolidays() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/holidays?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("holidays?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json();
     return Array.isArray(d) ? d : [];
   },
@@ -283,7 +308,7 @@ const DB = {
   },
   // Inventory
   async getInventory() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/inventory?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("inventory?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json(); return Array.isArray(d) ? d : [];
   },
   async upsertInventory(items) {
@@ -304,7 +329,7 @@ const DB = {
     return Array.isArray(data)?data:[data];
   },
   async getStockTransactions() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/stock_transactions?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("stock_transactions?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json(); return Array.isArray(d) ? d : [];
   },
   async upsertStockTransaction(tx) {
@@ -317,7 +342,7 @@ const DB = {
     return supabase.from("stock_transactions").upsert(row);
   },
   async getStockRequests() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/stock_requests?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("stock_requests?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json(); return Array.isArray(d) ? d : [];
   },
   async upsertStockRequest(req) {
@@ -355,8 +380,8 @@ const DB = {
   // Users & Config
   async getConfig() {
     const [users, passwords] = await Promise.all([
-      fetch(`${SUPABASE_URL}/rest/v1/app_users?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } }).then(r=>r.json()),
-      fetch(`${SUPABASE_URL}/rest/v1/app_passwords?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } }).then(r=>r.json()),
+      fetchPaged("app_users?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } }).then(r=>r.json()),
+      fetchPaged("app_passwords?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } }).then(r=>r.json()),
     ]);
     return { users, passwords };
   },
@@ -382,7 +407,7 @@ const DB = {
     return res;
   },
   async getCounters() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/app_counters?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("app_counters?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     return r.json();
   },
   async upsertCounters(counters) {
@@ -402,7 +427,7 @@ const DB = {
     return result;
   },
   async getWorkTypes() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/app_work_types?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("app_work_types?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     return r.json();
   },
   async upsertWorkTypes(workTypes) {
@@ -414,7 +439,7 @@ const DB = {
     return supabase.from("app_work_types").upsert(rows);
   },
   async getPlannedLeaves() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/planned_leaves?select=*`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("planned_leaves?select=*", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const data = await r.json();
     return Array.isArray(data) ? data : [];
   },
