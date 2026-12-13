@@ -6,6 +6,14 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 const SUPABASE_URL = "https://hrqyuxwpxiffyqolpgdo.supabase.co";
 
 // ─── Paged reader: Supabase returns max 1000 rows per request; fetch every page ──
+// ─── Stock valuation: quantity × rate from Sales Items master (matched by name) ──
+function stockRateOf(salesItems, productName) {
+  const s = (salesItems || []).find(function(x){ return x.name === productName; });
+  return s ? (Number(s.rate) || 0) : 0;
+}
+function stockValueOf(salesItems, productName, qty) {
+  return (Number(qty) || 0) * stockRateOf(salesItems, productName);
+}
 function fetchPaged(path, opts) {
   const rel = String(path).replace(SUPABASE_URL + "/rest/v1/", "");
   const PAGE = 1000;
@@ -6927,7 +6935,7 @@ function StockCheckin({ user, state, setState, toast }) {
                     if(added){toast.show(s.name+" already added","error");return;}
                     setRows(function(p){return p.filter(function(r){return r.productName!=="";}).concat([{productName:s.name,qty:"",unit:s.unit||"pcs",notes:""}]);});
                   }} style={{padding:"4px 10px",borderRadius:14,fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"inherit",border:"1px solid "+(added?T.navy:T.bdrS),background:added?T.navy:"#fff",color:added?"#fff":T.txt}}>
-                    {s.name} <span style={{fontSize:10,opacity:.7}}>{qty}</span>
+                    {s.name} <span style={{fontSize:10,opacity:.7}}>{qty}{qty>0?" · "+fmtCurr(stockValueOf(state.salesItems,s.name,qty)):""}</span>
                   </button>
                 );
               })}
@@ -7203,8 +7211,8 @@ function StockRequest({ user, state, setState, toast }) {
                         .reduce((a,it)=>a+Number(it.qty||0),0),0);
                     const avail=Math.max(0,total-livePend);
                     const label=livePend>0
-                      ? s.name+" — Avail: "+avail+" "+(s.unit||"pcs")+" ("+livePend+" pending)"
-                      : s.name+" — Stock: "+avail+" "+(s.unit||"pcs");
+                      ? s.name+" — Avail: "+avail+" "+(s.unit||"pcs")+" · "+fmtCurr(stockValueOf(state.salesItems,s.name,avail))+" ("+livePend+" pending)"
+                      : s.name+" — Stock: "+avail+" "+(s.unit||"pcs")+" · "+fmtCurr(stockValueOf(state.salesItems,s.name,avail));
                     return <option key={s.id||s.name} value={s.name}>{label}</option>;
                   })}
                 </select>
@@ -7482,7 +7490,7 @@ function StockRequestsApproval({ user, state, setState, toast }) {
                       {req.requestType==="direct"?"Direct Sales":(req.counterName||"No counter")}
                       {req.urgency==="urgent" && <span style={{marginLeft:8,color:T.red,fontSize:11,fontWeight:800}}>URGENT</span>}
                     </div>
-                    <div style={{fontSize:12,color:T.txt2,marginTop:2}}>{fmtDate(req.date)} - by {req.requestedByName}</div>
+                    <div style={{fontSize:12,color:T.txt2,marginTop:2}}>{fmtDate(req.date)} - by {req.requestedByName} · {fmtCurr(req.items.reduce(function(s,it){return s+stockValueOf(state.salesItems,it.productName,it.qty);},0))}</div>
                     <div style={{fontSize:12,marginTop:4}}>{req.items.map(function(it){return it.productName+" x"+it.qty;}).join(", ")}</div>
                   </div>
                   <div style={{display:"flex",gap:6}}>
@@ -7509,7 +7517,7 @@ function StockRequestsApproval({ user, state, setState, toast }) {
                             <tr key={i} style={{borderBottom:"1px solid "+T.bdr}}>
                               <td style={{padding:"7px 10px",fontWeight:600}}>{it.productName}</td>
                               <td style={{padding:"7px 10px"}}>{it.qty}</td>
-                              <td style={{padding:"7px 10px",color:available>0?T.grn:T.red,fontWeight:700}}>{available}</td>
+                              <td style={{padding:"7px 10px",color:available>0?T.grn:T.red,fontWeight:700}}>{available}<div style={{fontSize:10,fontWeight:600,color:T.txt2}}>{fmtCurr(stockValueOf(state.salesItems,it.productName,available))}</div></td>
                               <td style={{padding:"7px 10px"}}>
                                 <input type="number" min="0" max={available}
                                   value={editQtys[req.id]&&editQtys[req.id][i]!==undefined?editQtys[req.id][i]:it.qty}
@@ -7611,6 +7619,25 @@ function InventoryDashboard({ user, state, setState, toast }) {
   const statusIcon  = s => ({requested:"📋",approved:"✅",pending:"⏳",invoiced:"🧾",dispatched:"🚚",delivered:"📦"}[s]||"•");
   const [view, setView]   = useState("stock");
   const [editStock, setEditStock] = useState(null); // {id, productName, currentStock}
+  const [rateEdit, setRateEdit] = useState(null);   // {name, value} while editing a product rate
+  const canEditRate = ["office","manager","md"].indexOf(user && user.role) >= 0;
+  const saveRate = function(item, value) {
+    if (!canEditRate) { toast.show("Only office, manager or MD can change rates","error"); return; }
+    const rate = Number(value);
+    if (value === "" || isNaN(rate) || rate < 0) { toast.show("Enter a valid rate","error"); return; }
+    const existing = (state.salesItems||[]).find(function(s){ return s.name === item.productName; });
+    const si = existing
+      ? Object.assign({}, existing, { rate: rate })
+      : { id: "si_" + Date.now(), name: item.productName, unit: item.unit || "pcs", category: "general", rate: rate, active: true };
+    setState(function(p){
+      const list = p.salesItems || [];
+      const has = list.some(function(s){ return s.name === item.productName; });
+      return Object.assign({}, p, { salesItems: has ? list.map(function(s){ return s.name === item.productName ? si : s; }) : [...list, si] });
+    });
+    DB.upsertSalesItem(si).catch(console.error);
+    setRateEdit(null);
+    toast.show("Rate updated: " + item.productName + " = ₹" + rate);
+  };
   const saveStock = function(item, newQty, reason) {
     var qty = Number(newQty);
     if(isNaN(qty)||qty<0){toast.show("Invalid quantity","error");return;}
@@ -7700,6 +7727,10 @@ function InventoryDashboard({ user, state, setState, toast }) {
                 <div style={{fontSize:11,color:T.txt2,textTransform:"uppercase"}}>Total Units</div>
               </Card>
               <Card style={{textAlign:"center",padding:12}}>
+                <div style={{fontSize:22,fontWeight:800,color:T.navy}}>{fmtCurr(stockItems.reduce(function(s,i){return s+stockValueOf(state.salesItems,i.productName,i.currentStock);},0))}</div>
+                <div style={{fontSize:11,color:T.txt2,textTransform:"uppercase"}}>Stock Value</div>
+              </Card>
+              <Card style={{textAlign:"center",padding:12}}>
                 <div style={{fontSize:22,fontWeight:800,color:T.red}}>{stockItems.filter(i=>i.currentStock<=i.minStock&&i.minStock>0).length}</div>
                 <div style={{fontSize:11,color:T.txt2,textTransform:"uppercase"}}>Low Stock</div>
               </Card>
@@ -7735,7 +7766,7 @@ function InventoryDashboard({ user, state, setState, toast }) {
             <div style={{overflowX:"auto"}}>
               <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
                 <thead><tr style={{background:T.navy,color:"#fff"}}>
-                  {["Product","Unit","Current Stock","Min Stock","Status","Last Updated","Updated By",""].map(h=>(
+                  {["Product","Unit","Current Stock","Rate (₹)","Stock Value (₹)","Min Stock","Status","Last Updated","Updated By",""].map(h=>(
                     <th key={h} style={{padding:"8px 12px",textAlign:"left",fontWeight:700,fontSize:11,textTransform:"uppercase",whiteSpace:"nowrap"}}>{h}</th>
                   ))}
                   </tr></thead>
@@ -7750,6 +7781,24 @@ function InventoryDashboard({ user, state, setState, toast }) {
                         <td style={{padding:"8px 12px",color:T.txt2}}>{item.unit}</td>
                         <td style={{padding:"8px 12px",textAlign:"right",fontWeight:800,
                           color:isOut?T.red:isLow?T.amber:T.grn,fontSize:15}}>{item.currentStock}</td>
+                        <td style={{padding:"8px 12px",textAlign:"right",color:T.txt2,whiteSpace:"nowrap"}}>
+                          {rateEdit && rateEdit.name===item.productName ? (
+                            <span style={{display:"inline-flex",gap:4,alignItems:"center"}}>
+                              <input type="number" min="0" value={rateEdit.value} autoFocus
+                                onChange={function(e){ setRateEdit({name:item.productName, value:e.target.value}); }}
+                                style={{width:80,padding:"3px 6px",border:"1px solid "+T.navy,borderRadius:4,fontSize:12,fontFamily:"inherit",textAlign:"right"}}/>
+                              <button onClick={function(){ saveRate(item, rateEdit.value); }} style={{background:T.navy,color:"#fff",border:"none",borderRadius:4,padding:"3px 8px",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Save</button>
+                              <button onClick={function(){ setRateEdit(null); }} style={{background:"none",border:"1px solid "+T.bdrS,borderRadius:4,padding:"3px 6px",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>✕</button>
+                            </span>
+                          ) : (
+                            <span>
+                              {fmtCurr(stockRateOf(state.salesItems,item.productName))}
+                              {canEditRate && <button title="Edit rate" onClick={function(){ setRateEdit({name:item.productName, value:String(stockRateOf(state.salesItems,item.productName))}); }}
+                                style={{background:"none",border:"none",cursor:"pointer",fontSize:12,marginLeft:4,padding:0}}>✏️</button>}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{padding:"8px 12px",textAlign:"right",fontWeight:700,color:T.navy}}>{fmtCurr(stockValueOf(state.salesItems,item.productName,item.currentStock))}</td>
                         <td style={{padding:"8px 12px",textAlign:"right",color:T.txt2}}>{item.minStock||"—"}</td>
                         <td style={{padding:"8px 12px"}}>
                           <Badge color={isOut?T.red:isLow?T.amber:T.grn}>{isOut?"Out of Stock":isLow?"Low Stock":"In Stock"}</Badge>
