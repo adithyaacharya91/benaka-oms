@@ -13,7 +13,8 @@ function fetchPaged(path, opts) {
     let out = [], off = 0;
     for (;;) {
       const sep = rel.indexOf("?") >= 0 ? "&" : "?";
-      const r = await fetch(SUPABASE_URL + "/rest/v1/" + rel + sep + "order=id.asc&limit=" + PAGE + "&offset=" + off, opts);
+      const orderPart = rel.indexOf("order=") >= 0 ? "" : "order=id.asc&";
+      const r = await fetch(SUPABASE_URL + "/rest/v1/" + rel + sep + orderPart + "limit=" + PAGE + "&offset=" + off, opts);
       if (!r.ok) {
         if (off === 0 && r.status === 400) return fetch(SUPABASE_URL + "/rest/v1/" + rel, opts); // table without id column
         return r;
@@ -293,7 +294,7 @@ const DB = {
   },
   // Sales Items Master
   async getSalesItems() {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/sales_items?select=*&order=name`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged("sales_items?select=*&order=name", { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     const d = await r.json(); return Array.isArray(d) ? d : [];
   },
   async upsertSalesItem(item) {
@@ -371,7 +372,7 @@ const DB = {
   },
   // Salaries
   async getSalaries(month) {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/salaries?select=*${month?`&month=eq.${month}`:""}`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
+    const r = await fetchPaged(`salaries?select=*${month?`&month=eq.${month}`:""}`, { headers: { "apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer "+SUPABASE_ANON_KEY } });
     return r.json();
   },
   async upsertSalary(sal) {
