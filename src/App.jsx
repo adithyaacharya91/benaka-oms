@@ -1809,20 +1809,20 @@ function SupAttendance({ user, state, setState, myStaff, toast }) {
                     </div>}
                   </div>
                   <div style={{ display:"flex", gap:4 }}>
-                    {["present","absent","half_day"].map(status => {
+                    {["present","absent","half_day","on_leave"].map(status => {
                       const active       = curStatus===status;
                       const explicit     = changedRef.current.has(s.id) && curStatus===status;
                       const savedActive  = active && !changedRef.current.has(s.id); // loaded from DB, not changed this session
                       return (
                         <button key={status} onClick={()=>setStatus(s.id, status)} style={{
                           padding:"5px 10px", borderRadius:6,
-                          border:"1px solid "+(explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):savedActive?(status==="present"?"#F97316":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
-                          background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):
+                          border:"1px solid "+(explicit?(status==="present"?"#EC4899":status==="absent"?T.red:status==="on_leave"?"#7C3AED":T.amber):savedActive?(status==="present"?"#F97316":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
+                          background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:status==="on_leave"?"#7C3AED":T.amber):
                               savedActive?(status==="present"?"#F97316":status==="absent"?"#FEE2E2":"#FEF3DC"):
                               "transparent",
                           color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?"#fff":status==="absent"?T.red:T.amberD):T.txt2,
                           fontSize:11, fontWeight:700, cursor:"pointer", fontFamily:"inherit"
-                        }}>{status==="half_day"?"½ Day":status==="absent"?"Absent":"Present"}</button>
+                        }}>{status==="half_day"?"½ Day":status==="absent"?"Absent":status==="on_leave"?"On Leave":"Present"}</button>
                       );
                     })}
                   </div>
@@ -2742,9 +2742,63 @@ function MgrReports({ user, state, mySupervisors, myCounters }) {
 }
 
 
+// Dates from→to inclusive as YYYY-MM-DD, computed in UTC so IST browsers don't shift a day
+function dateRangeOf(from, to) {
+  const out = []; if (!from) return out;
+  const end = to || from;
+  const d = new Date(from+"T00:00:00Z"), e = new Date(end+"T00:00:00Z");
+  while (d <= e && out.length < 120) { out.push(d.toISOString().slice(0,10)); d.setUTCDate(d.getUTCDate()+1); }
+  return out;
+}
 function MgrLeaves({ user, state, setState, toast, syncFromCloud=null }) {
   // Unify state.leaves and state.plannedLeaves into one view
   const mySupIds = state.users.filter(u=>u.managerId===user.id).map(u=>u.id);
+  const [mgrEdit, setMgrEdit] = useState(null);
+  const mgrScopeIds = [user.id, ...mySupIds, ...state.users.filter(u=>mySupIds.indexOf(u.managerId)>=0).map(u=>u.id)];
+  const mgrLeaveRows = [
+    ...(state.leaves||[]).map(l=>Object.assign({}, l, {_kind:"old"})),
+    ...(state.plannedLeaves||[]).map(l=>Object.assign({}, l, {_kind:"new"})),
+  ].filter(l=>mgrScopeIds.indexOf(l.userId)>=0)
+   .sort((a,b)=>String(b.fromDate||"").localeCompare(String(a.fromDate||"")));
+  const delHeaders = {"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY};
+  // remove the auto-marked absent rows this leave created (manual marks are kept)
+  const clearAutoAtt = function(l){
+    const staff = state.users.find(u=>u.id===l.userId);
+    const supId = (staff && staff.managerId) || "";
+    const dates = dateRangeOf(l.fromDate||l.date, l.toDate||l.fromDate||l.date);
+    setState(function(p){ return Object.assign({}, p, { attendance: (p.attendance||[]).filter(function(a){
+      return !(a.staffId===l.userId && dates.indexOf(a.date)>=0 && a.markedAt==="auto"); }) }); });
+    dates.forEach(function(d){
+      fetch(SUPABASE_URL+"/rest/v1/attendance?id=eq."+encodeURIComponent("att_"+supId+"_"+l.userId+"_"+d),{method:"DELETE",headers:delHeaders}).catch(console.error);
+    });
+  };
+  const removeLeave = function(l){
+    const u = state.users.find(function(x){ return x.id===l.userId; });
+    if (!confirm("Delete this leave for "+((u&&u.name)||"staff")+" ("+fmtDate(l.fromDate)+" to "+fmtDate(l.toDate)+")?")) return;
+    const table = l._kind==="old" ? "leaves" : "planned_leaves";
+    setState(function(p){ return Object.assign({}, p, l._kind==="old"
+      ? { leaves:(p.leaves||[]).filter(function(x){ return x.id!==l.id; }) }
+      : { plannedLeaves:(p.plannedLeaves||[]).filter(function(x){ return x.id!==l.id; }) }); });
+    fetch(SUPABASE_URL+"/rest/v1/"+table+"?id=eq."+encodeURIComponent(l.id),{method:"DELETE",headers:delHeaders}).catch(console.error);
+    clearAutoAtt(l);
+    toast.show("Leave entry deleted");
+  };
+  const saveLeaveEdit = function(l){
+    if (!mgrEdit || !mgrEdit.from || !mgrEdit.to || mgrEdit.to < mgrEdit.from) { toast.show("Enter valid from / to dates","error"); return; }
+    const base = Object.assign({}, l); delete base._kind;
+    const updated = Object.assign({}, base, { fromDate: mgrEdit.from, toDate: mgrEdit.to, date: mgrEdit.from });
+    clearAutoAtt(l);
+    if (l._kind==="old") {
+      setState(function(p){ return Object.assign({}, p, { leaves:(p.leaves||[]).map(function(x){ return x.id===l.id ? updated : x; }) }); });
+      DB.upsertLeave(updated).catch(console.error);
+    } else {
+      setState(function(p){ return Object.assign({}, p, { plannedLeaves:(p.plannedLeaves||[]).map(function(x){ return x.id===l.id ? updated : x; }) }); });
+      DB.upsertPlannedLeave(updated).catch(console.error);
+    }
+    if (updated.status==="approved") autoMarkLeave(updated, "approved");
+    setMgrEdit(null);
+    toast.show("Leave dates updated");
+  };
 
   // From state.leaves (old system)
   const pendingOld = (state.leaves||[]).filter(l=>l.approverId===user.id&&l.status==="pending");
@@ -2770,14 +2824,7 @@ function MgrLeaves({ user, state, setState, toast, syncFromCloud=null }) {
     const from = leave.date||leave.fromDate||"";
     const to   = leave.toDate||from;
     if (!from) return;
-    // Generate date range
-    const dates = [];
-    const cur = new Date(from+"T00:00:00");
-    const end = new Date(to+"T00:00:00");
-    while (cur<=end && dates.length<60) {
-      dates.push(cur.toISOString().split("T")[0]);
-      cur.setDate(cur.getDate()+1);
-    }
+    const dates = dateRangeOf(from, to);
     const userId = leave.userId||leave.user_id||"";
     const staffUser = (state.users||[]).find(u=>u.id===userId);
     if (!staffUser) return;
@@ -2909,6 +2956,39 @@ function MgrLeaves({ user, state, setState, toast, syncFromCloud=null }) {
           ]} rows={[...allNew].sort((a,b)=>(b.appliedOn||"").localeCompare(a.appliedOn||""))}/>
         </>
       )}
+      <div style={{marginTop:24}}>
+        <div style={{fontSize:14,fontWeight:700,marginBottom:10}}>Manage Leave Entries — edit dates or delete</div>
+        {mgrLeaveRows.length===0 && <div style={{fontSize:12,color:T.txt3}}>No leave entries.</div>}
+        {mgrLeaveRows.map(function(l){
+          const u = state.users.find(function(x){ return x.id===l.userId; });
+          const isEd = mgrEdit && mgrEdit.id===l.id;
+          return (
+            <Card key={l.id+"_"+l._kind} style={{marginBottom:8}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
+                <div>
+                  <b>{(u&&u.name)||l.userId}</b> · {l.type||"leave"} · {fmtDate(l.fromDate)} → {fmtDate(l.toDate)}
+                  {" "}<Badge color={l.status==="approved"?T.grn:l.status==="rejected"?T.red:T.amber}>{l.status}</Badge>
+                </div>
+                {!isEd && (
+                  <div style={{display:"flex",gap:6}}>
+                    <Btn onClick={function(){ setMgrEdit({id:l.id, from:l.fromDate||"", to:l.toDate||""}); }} variant="outline" size="sm">✏️ Edit dates</Btn>
+                    <Btn onClick={function(){ removeLeave(l); }} variant="danger" size="sm">Delete</Btn>
+                  </div>
+                )}
+              </div>
+              {isEd && (
+                <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:10}}>
+                  <input type="date" value={mgrEdit.from} onChange={function(e){ setMgrEdit(Object.assign({}, mgrEdit, {from:e.target.value})); }} style={{padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontFamily:"inherit"}}/>
+                  <span style={{fontSize:12,color:T.txt2}}>to</span>
+                  <input type="date" value={mgrEdit.to} onChange={function(e){ setMgrEdit(Object.assign({}, mgrEdit, {to:e.target.value})); }} style={{padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontFamily:"inherit"}}/>
+                  <Btn onClick={function(){ saveLeaveEdit(l); }} variant="amber" size="sm">Save</Btn>
+                  <Btn onClick={function(){ setMgrEdit(null); }} variant="outline" size="sm">Cancel</Btn>
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -3434,7 +3514,7 @@ function MDAttendance({ state }) {
   const [view, setView]         = useState("daily");   // daily | monthly
   const [filterStatus, setFilterStatus] = useState("all");
   const [search, setSearch]     = useState("");
-  const [showUnmarked, setShowUnmarked] = useState(true);
+  const [hidePresent, setHidePresent] = useState(false);
   const dr = useDateRange("today");
 
   // ── MONTHLY view ────────────────────────────────────────────────
@@ -3503,7 +3583,7 @@ function MDAttendance({ state }) {
       allRows.push({
         date, staffId:staff.id, staffName:staff.name, role:staff.role,
         supervisorName:(supervisor&&supervisor.name)||"—",
-        status:(attRec&&attRec.status)||((leave&&leave.status)==="approved"?"on_leave":"not_marked"),
+        status: ((leave&&leave.status)==="approved" && (!attRec || attRec.status==="absent" || attRec.status==="on_leave")) ? "on_leave" : ((attRec&&attRec.status)||"not_marked"),
         reason:(attRec&&attRec.reason)||(leave?`Leave (${leave.status}): ${leave.reason||""}`:""),
         leaveStatus:(leave&&leave.status)||null, marked:!!attRec,
       });
@@ -3512,7 +3592,7 @@ function MDAttendance({ state }) {
 
   const filtered = allRows
     .filter(r=>filterStatus==="all"||r.status===filterStatus)
-    .filter(r=>showUnmarked||r.marked||r.status==="on_leave")
+    .filter(r=>!hidePresent||r.status!=="present")
     .filter(r=>!search||r.staffName.toLowerCase().includes(search.toLowerCase())||r.supervisorName.toLowerCase().includes(search.toLowerCase()))
     .sort((a,b)=>b.date.localeCompare(a.date)||a.staffName.localeCompare(b.staffName));
 
@@ -3608,10 +3688,10 @@ function MDAttendance({ state }) {
           <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:12,alignItems:"center"}}>
             <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search staff or executive..."
               style={{padding:"6px 12px",border:"1px solid "+T.bdrS,borderRadius:20,fontSize:12,fontFamily:"inherit",outline:"none",flex:1,minWidth:160}}/>
-            <button onClick={()=>setShowUnmarked(p=>!p)} style={{
+            <button onClick={()=>setHidePresent(p=>!p)} style={{
               padding:"5px 14px",borderRadius:20,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit",
-              border:"1px solid "+(showUnmarked?T.navy:T.bdrS),background:showUnmarked?T.navy:"transparent",color:showUnmarked?"#fff":T.txt2
-            }}>{showUnmarked?"Hide Not Marked":"Show Not Marked"}</button>
+              border:"1px solid "+(hidePresent?T.navy:T.bdrS),background:hidePresent?T.navy:"transparent",color:hidePresent?"#fff":T.txt2
+            }}>{hidePresent?"Show Present":"Hide Present"}</button>
           </div>
           <Table cols={[
             {key:"date",   label:"Date",      render:r=>fmtDate(r.date)},
@@ -4717,18 +4797,18 @@ function OfficeMarkAttendance({ user, state, setState, toast }) {
                   background:isExec?T.navyXL:"transparent",padding:"4px 8px",borderRadius:6}}>
                   <div style={{fontSize:14,fontWeight:700}}>{s.name}{isExec&&<Badge color={T.navy} style={{marginLeft:6}}>Executive</Badge>}</div>
                   <div style={{display:"flex",gap:4}}>
-                    {["present","absent","half_day"].map(status=>{
+                    {["present","absent","half_day","on_leave"].map(status=>{
                       const active      = st===status;
                       const explicit    = changedRef.current.has(s.id) && st===status;
                       const savedActive = active && !changedRef.current.has(s.id);
                       return <button key={status} onClick={()=>setStatus(s.id,status)} style={{
                         padding:"5px 8px",borderRadius:6,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
-                        border:"1px solid "+(explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):savedActive?(status==="present"?"#F97316":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
-                        background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):
+                        border:"1px solid "+(explicit?(status==="present"?"#EC4899":status==="absent"?T.red:status==="on_leave"?"#7C3AED":T.amber):savedActive?(status==="present"?"#F97316":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
+                        background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:status==="on_leave"?"#7C3AED":T.amber):
                               savedActive?(status==="present"?"#F97316":status==="absent"?"#FEE2E2":"#FEF3DC"):
                               "transparent",
                         color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?"#fff":status==="absent"?T.red:T.amberD):T.txt2
-                      }}>{status==="half_day"?"½":status==="absent"?"Absent":"Present"}</button>;
+                      }}>{status==="half_day"?"½":status==="absent"?"Absent":status==="on_leave"?"On Leave":"Present"}</button>;
                     })}
                   </div>
                   <input key={"r_"+s.id+"_"+formTick} defaultValue={reasonsRef.current[s.id]||""}
@@ -6351,18 +6431,18 @@ function OfficeOwnAttendance({ user, state, setState, toast }) {
             background:s.id===user.id?T.navyXL:"transparent",padding:"4px 8px",borderRadius:6}}>
             <div style={{fontSize:14,fontWeight:700}}>{s.name}{s.id===user.id&&<Badge color={T.navy} style={{marginLeft:6}}>You</Badge>}</div>
             <div style={{display:"flex",gap:4}}>
-              {["present","absent","half_day"].map(status=>{
+              {["present","absent","half_day","on_leave"].map(status=>{
                 const active      = st===status;
                 const explicit    = changedRef.current.has(s.id) && st===status;
                 const savedActive = active && !changedRef.current.has(s.id);
                 return <button key={status} onClick={()=>setStatus(s.id,status)} style={{
                   padding:"5px 8px",borderRadius:6,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
                   border:"1px solid "+(active?(status==="present"?T.lime:status==="absent"?T.red:T.amber):T.bdrS),
-                  background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):
+                  background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:status==="on_leave"?"#7C3AED":T.amber):
                               savedActive?(status==="present"?"#F97316":status==="absent"?"#FEE2E2":"#FEF3DC"):
                               "transparent",
                   color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?"#fff":status==="absent"?T.red:T.amberD):T.txt2
-                }}>{status==="half_day"?"½":status==="absent"?"Absent":"Present"}</button>;
+                }}>{status==="half_day"?"½":status==="absent"?"Absent":status==="on_leave"?"On Leave":"Present"}</button>;
               })}
             </div>
             <input key={"r"+s.id+formTick} defaultValue={reasonsRef.current[s.id]||""} onChange={e=>{ reasonsRef.current={...reasonsRef.current,[s.id]:e.target.value}; setDirty(true); }}
