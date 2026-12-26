@@ -1816,11 +1816,11 @@ function SupAttendance({ user, state, setState, myStaff, toast }) {
                       return (
                         <button key={status} onClick={()=>setStatus(s.id, status)} style={{
                           padding:"5px 10px", borderRadius:6,
-                          border:"1px solid "+(explicit?(status==="present"?T.lime:status==="absent"?T.red:T.amber):savedActive?(status==="present"?"#A3E635":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
-                          background:explicit?(status==="present"?T.lime:status==="absent"?T.red:T.amber):
-                              savedActive?(status==="present"?"#D9F99D":status==="absent"?"#FEE2E2":"#FEF3DC"):
+                          border:"1px solid "+(explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):savedActive?(status==="present"?"#F97316":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
+                          background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):
+                              savedActive?(status==="present"?"#F97316":status==="absent"?"#FEE2E2":"#FEF3DC"):
                               "transparent",
-                          color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?T.limeD:status==="absent"?T.red:T.amberD):T.txt2,
+                          color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?"#fff":status==="absent"?T.red:T.amberD):T.txt2,
                           fontSize:11, fontWeight:700, cursor:"pointer", fontFamily:"inherit"
                         }}>{status==="half_day"?"½ Day":status==="absent"?"Absent":"Present"}</button>
                       );
@@ -4723,11 +4723,11 @@ function OfficeMarkAttendance({ user, state, setState, toast }) {
                       const savedActive = active && !changedRef.current.has(s.id);
                       return <button key={status} onClick={()=>setStatus(s.id,status)} style={{
                         padding:"5px 8px",borderRadius:6,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
-                        border:"1px solid "+(explicit?(status==="present"?T.lime:status==="absent"?T.red:T.amber):savedActive?(status==="present"?"#A3E635":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
-                        background:explicit?(status==="present"?T.lime:status==="absent"?T.red:T.amber):
-                              savedActive?(status==="present"?"#D9F99D":status==="absent"?"#FEE2E2":"#FEF3DC"):
+                        border:"1px solid "+(explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):savedActive?(status==="present"?"#F97316":status==="absent"?"#FCA5A5":"#FDE68A"):T.bdrS),
+                        background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):
+                              savedActive?(status==="present"?"#F97316":status==="absent"?"#FEE2E2":"#FEF3DC"):
                               "transparent",
-                        color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?T.limeD:status==="absent"?T.red:T.amberD):T.txt2
+                        color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?"#fff":status==="absent"?T.red:T.amberD):T.txt2
                       }}>{status==="half_day"?"½":status==="absent"?"Absent":"Present"}</button>;
                     })}
                   </div>
@@ -6358,10 +6358,10 @@ function OfficeOwnAttendance({ user, state, setState, toast }) {
                 return <button key={status} onClick={()=>setStatus(s.id,status)} style={{
                   padding:"5px 8px",borderRadius:6,fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
                   border:"1px solid "+(active?(status==="present"?T.lime:status==="absent"?T.red:T.amber):T.bdrS),
-                  background:explicit?(status==="present"?T.lime:status==="absent"?T.red:T.amber):
-                              savedActive?(status==="present"?"#D9F99D":status==="absent"?"#FEE2E2":"#FEF3DC"):
+                  background:explicit?(status==="present"?"#EC4899":status==="absent"?T.red:T.amber):
+                              savedActive?(status==="present"?"#F97316":status==="absent"?"#FEE2E2":"#FEF3DC"):
                               "transparent",
-                  color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?T.limeD:status==="absent"?T.red:T.amberD):T.txt2
+                  color:explicit?(status==="present"?"#fff":status==="absent"?"#fff":"#78350F"):savedActive?(status==="present"?"#fff":status==="absent"?T.red:T.amberD):T.txt2
                 }}>{status==="half_day"?"½":status==="absent"?"Absent":"Present"}</button>;
               })}
             </div>
@@ -9032,8 +9032,8 @@ function SelfAttendance({ user, state, setState, toast }) {
 
   const statusBtn = (s, label, color, bg) => (
     <button onClick={()=>{setStatus(s);setSaved(false);}} style={{
-      padding:"10px 20px", borderRadius:8, border:"2px solid "+(status===s?color:T.bdrS),
-      background:status===s?color:"transparent", color:status===s?"#fff":T.txt,
+      padding:"10px 20px", borderRadius:8, border:"2px solid "+(status===s?(s==="present"?(saved?"#F97316":"#EC4899"):color):T.bdrS),
+      background:status===s?(s==="present"?(saved?"#F97316":"#EC4899"):color):"transparent", color:status===s?"#fff":T.txt,
       fontWeight:700, fontSize:13, cursor:"pointer", fontFamily:"inherit", transition:"all .15s"
     }}>{label}</button>
   );
