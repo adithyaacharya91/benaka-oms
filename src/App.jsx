@@ -1421,7 +1421,7 @@ function SupervisorPortal({ user, state, setState, toast, syncStatus="" }) {
   const [pageHistory, setPageHistory] = useState([]);
   const navTo = (p) => { if(p!==page) setPageHistory(h=>[...h.slice(-4),page]); setPage(p); };
   const navItems = [
-    { id:"dashboard", icon:"🏠", label:"Dashboard" },
+    { id:"dashboard", icon:"🏆", label:"Live Dashboard" },
     { id:"report", icon:"📋", label:"Daily Report", group:"Reports", groupIcon:"📋" },
     { id:"collection", icon:"📊", label:"Collection Report", group:"Reports", groupIcon:"📋" },
     { id:"analysis", icon:"📈", label:"Analysis", group:"Reports", groupIcon:"📋" },
@@ -1444,7 +1444,7 @@ function SupervisorPortal({ user, state, setState, toast, syncStatus="" }) {
 
   return (
     <Shell user={user} state={state} syncStatus={syncStatus} activePage={page} setActivePage={navTo} setState={setState} toast={toast} navItems={navItems} onLogout={()=>setState(p=>({...p,currentUser:null}))} pageHistory={pageHistory}>
-      {page==="dashboard" && <div><CollectionSummary state={state} user={user}/><SupDashboard user={user} state={state} myStaff={myStaff} myCounter={myCounter} todayRevenue={todayRevenue} todayAtt={todayAtt} setPage={setPage}/></div>}
+      {page==="dashboard" && <MDDashboard user={user} state={state} syncFromCloud={function(){}}/>}
       {page==="attendance" && <SupAttendance user={user} state={state} setState={setState} myStaff={myStaff} toast={toast}/>}
       {page==="report" && <SupReport user={user} state={state} setState={setState} toast={toast}/>}
       {page==="myleaves" && <LeavePortal user={user} state={state} setState={setState} toast={toast} role="supervisor"/>}
@@ -2297,7 +2297,7 @@ function ManagerPortal({ user, state, setState, toast, syncFromCloud, syncStatus
   const [pageHistory, setPageHistory] = useState([]);
   const navTo = (p) => { if(p!==page) setPageHistory(h=>[...h.slice(-4),page]); setPage(p); };
   const navItems = [
-    { id:"dashboard", icon:"🏠", label:"Dashboard" },
+    { id:"dashboard", icon:"🏆", label:"Live Dashboard" },
     { id:"collection", icon:"📊", label:"Collection Report", group:"Collection", groupIcon:"💰" },
     { id:"colldash", icon:"🏦", label:"Collection Dashboard", group:"Collection", groupIcon:"💰" },
     { id:"reports", icon:"📋", label:"Reports", group:"Reports", groupIcon:"📋" },
@@ -2330,7 +2330,7 @@ function ManagerPortal({ user, state, setState, toast, syncFromCloud, syncStatus
 
   return (
     <Shell user={user} state={state} syncStatus={syncStatus} activePage={page} setActivePage={navTo} setState={setState} toast={toast} navItems={navItems} onLogout={()=>setState(p=>({...p,currentUser:null}))} pageHistory={pageHistory}>
-      {page==="dashboard" && <div><CollectionSummary state={state} user={user}/><MgrDashboard user={user} state={state} mySupervisors={mySupervisors} myCounters={myCounters} setPage={setPage}/></div>}
+      {page==="dashboard" && <MDDashboard user={user} state={state} syncFromCloud={syncFromCloud}/>}
       {page==="reports"   && <MgrReports user={user} state={state} mySupervisors={mySupervisors} myCounters={myCounters}/>}
       {page==="targetreport" && <TargetFulfillmentReport user={user} state={state}/>}
       {page==="leaves"    && <MgrLeaves user={user} state={state} setState={setState} toast={toast} syncFromCloud={syncFromCloud}/>}
@@ -4314,10 +4314,11 @@ function OfficeCombinedAttendance({ user, state, setState, toast }) {
 
 
 function OfficePortal({ user, state, setState, toast, syncStatus="" }) {
-  const [page, setPage] = useState("reports");
+  const [page, setPage] = useState("dashboard");
   const [pageHistory, setPageHistory] = useState([]);
   const navTo = (p) => { if(p!==page) setPageHistory(h=>[...h.slice(-4),page]); setPage(p); };
   const navItems = [
+    { id:"dashboard", icon:"🏆", label:"Live Dashboard" },
     { id:"enter", icon:"✏️", label:"Enter Report", group:"Reports", groupIcon:"📋" },
     { id:"sales", icon:"🛒", label:"Sales Entry", group:"Reports", groupIcon:"📋" },
     { id:"reports", icon:"📋", label:"View Reports", group:"Reports", groupIcon:"📋" },
@@ -4344,6 +4345,7 @@ function OfficePortal({ user, state, setState, toast, syncStatus="" }) {
       {page==="collection"   && <OfficeCollectionReport user={user} state={state} setState={setState} toast={toast}/>}
       {page==="attendance"   && <OfficeCombinedAttendance user={user} state={state} setState={setState} toast={toast}/>}
       {page==="reports"      && <OfficeReports state={state} setState={setState} toast={toast} user={user}/>}
+      {page==="dashboard" && <MDDashboard user={user} state={state} syncFromCloud={function(){}}/>}
       {page==="viewatt"      && <OfficeAttendanceView state={state}/>}
       {page==="myleaves"     && <LeavePortal user={user} state={state} setState={setState} toast={toast}/>}
       {page==="counternotes" && <DailyNotePortal user={user} state={state} setState={setState} toast={toast}/>}
