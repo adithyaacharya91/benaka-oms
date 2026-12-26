@@ -11,6 +11,10 @@ function stockRateOf(salesItems, productName) {
   const s = (salesItems || []).find(function(x){ return x.name === productName; });
   return s ? (Number(s.rate) || 0) : 0;
 }
+function stockMrpOf(salesItems, productName) {
+  const s = (salesItems || []).find(function(x){ return x.name === productName; });
+  return s ? (Number(s.mrp) || 0) : 0;
+}
 function stockValueOf(salesItems, productName, qty) {
   return (Number(qty) || 0) * stockRateOf(salesItems, productName);
 }
@@ -315,7 +319,7 @@ const DB = {
   async upsertSalesItem(item) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/sales_items`, {
       method:"POST", headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY,"Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=representation"},
-      body:JSON.stringify({id:item.id,name:item.name.trim(),unit:item.unit||"pcs",category:item.category||"general",rate:Number(item.rate)||0,active:item.active!==false})
+      body:JSON.stringify({id:item.id,name:item.name.trim(),unit:item.unit||"pcs",category:item.category||"general",mrp:Number(item.mrp)||0, rate:Number(item.rate)||0,active:item.active!==false})
     });
     const d = await res.json(); return res.ok ? d : d;
   },
@@ -626,7 +630,7 @@ function useSupabaseSync(localState, setLocalState) {
           ? dbHolidays.map(h=>({id:h.id, date:h.date, name:h.name, type:h.type||"holiday"}))
           : p.holidays,
         salesItems: Array.isArray(dbSalesItems) && dbSalesItems.length>0
-          ? dbSalesItems.map(s=>({id:s.id,name:s.name,unit:s.unit||"pcs",category:s.category||"general",rate:Number(s.rate)||0,active:s.active!==false}))
+          ? dbSalesItems.map(s=>({id:s.id,name:s.name,unit:s.unit||"pcs",category:s.category||"general",rate:Number(s.rate)||0,mrp:Number(s.mrp)||0,active:s.active!==false}))
           : p.salesItems,
         targets: Array.isArray(dbTargets) && dbTargets.length>0
           ? dbTargets.map(t=>({
@@ -8034,6 +8038,24 @@ function InventoryDashboard({ user, state, setState, toast }) {
   const [view, setView]   = useState("stock");
   const [editStock, setEditStock] = useState(null); // {id, productName, currentStock}
   const [rateEdit, setRateEdit] = useState(null);   // {name, value} while editing a product rate
+  const [mrpEdit, setMrpEdit] = useState(null);     // {name, value} while editing a product MRP (reference only)
+  const saveMrp = function(item, value) {
+    if (!canEditRate) { toast.show("Only office, manager or MD can change MRP","error"); return; }
+    const mrp = Number(value);
+    if (value === "" || isNaN(mrp) || mrp < 0) { toast.show("Enter a valid MRP","error"); return; }
+    const existing = (state.salesItems||[]).find(function(s){ return s.name === item.productName; });
+    const si = existing
+      ? Object.assign({}, existing, { mrp: mrp })
+      : { id: "si_" + Date.now(), name: item.productName, unit: item.unit || "pcs", category: "general", rate: 0, mrp: mrp, active: true };
+    setState(function(p){
+      const list = p.salesItems || [];
+      const has = list.some(function(s){ return s.name === item.productName; });
+      return Object.assign({}, p, { salesItems: has ? list.map(function(s){ return s.name === item.productName ? si : s; }) : [...list, si] });
+    });
+    DB.upsertSalesItem(si).catch(console.error);
+    setMrpEdit(null);
+    toast.show("MRP updated: " + item.productName + " = ₹" + mrp);
+  };
   const canEditRate = ["office","manager","md"].indexOf(user && user.role) >= 0;
   const saveRate = function(item, value) {
     if (!canEditRate) { toast.show("Only office, manager or MD can change rates","error"); return; }
@@ -8180,7 +8202,7 @@ function InventoryDashboard({ user, state, setState, toast }) {
             <div style={{overflowX:"auto"}}>
               <table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}>
                 <thead><tr style={{background:T.navy,color:"#fff"}}>
-                  {["Product","Unit","Current Stock","Rate (₹)","Stock Value (₹)","Min Stock","Status","Last Updated","Updated By",""].map(h=>(
+                  {["Product","Unit","Current Stock","Rate (₹)","MRP (₹)","Stock Value (₹)","Min Stock","Status","Last Updated","Updated By",""].map(h=>(
                     <th key={h} style={{padding:"8px 12px",textAlign:"left",fontWeight:700,fontSize:11,textTransform:"uppercase",whiteSpace:"nowrap"}}>{h}</th>
                   ))}
                   </tr></thead>
@@ -8208,6 +8230,23 @@ function InventoryDashboard({ user, state, setState, toast }) {
                             <span>
                               {fmtCurr(stockRateOf(state.salesItems,item.productName))}
                               {canEditRate && <button title="Edit rate" onClick={function(){ setRateEdit({name:item.productName, value:String(stockRateOf(state.salesItems,item.productName))}); }}
+                                style={{background:"none",border:"none",cursor:"pointer",fontSize:12,marginLeft:4,padding:0}}>✏️</button>}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{padding:"8px 12px",textAlign:"right",color:T.txt2,whiteSpace:"nowrap"}}>
+                          {mrpEdit && mrpEdit.name===item.productName ? (
+                            <span style={{display:"inline-flex",gap:4,alignItems:"center"}}>
+                              <input type="number" min="0" value={mrpEdit.value} autoFocus
+                                onChange={function(e){ setMrpEdit({name:item.productName, value:e.target.value}); }}
+                                style={{width:80,padding:"3px 6px",border:"1px solid "+T.navy,borderRadius:4,fontSize:12,fontFamily:"inherit",textAlign:"right"}}/>
+                              <button onClick={function(){ saveMrp(item, mrpEdit.value); }} style={{background:T.navy,color:"#fff",border:"none",borderRadius:4,padding:"3px 8px",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Save</button>
+                              <button onClick={function(){ setMrpEdit(null); }} style={{background:"none",border:"1px solid "+T.bdrS,borderRadius:4,padding:"3px 6px",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>✕</button>
+                            </span>
+                          ) : (
+                            <span>
+                              {fmtCurr(stockMrpOf(state.salesItems,item.productName))}
+                              {canEditRate && <button title="Edit MRP" onClick={function(){ setMrpEdit({name:item.productName, value:String(stockMrpOf(state.salesItems,item.productName))}); }}
                                 style={{background:"none",border:"none",cursor:"pointer",fontSize:12,marginLeft:4,padding:0}}>✏️</button>}
                             </span>
                           )}
