@@ -7545,9 +7545,7 @@ function StockRequest({ user, state, setState, toast }) {
                         .filter(it=>it.productName===s.name)
                         .reduce((a,it)=>a+Number(it.qty||0),0),0);
                     const avail=Math.max(0,total-livePend);
-                    const label=livePend>0
-                      ? s.name+" — Avail: "+avail+" "+(s.unit||"pcs")+" · "+fmtCurr(stockValueOf(state.salesItems,s.name,avail))+" ("+livePend+" pending)"
-                      : s.name+" — Stock: "+avail+" "+(s.unit||"pcs")+" · "+fmtCurr(stockValueOf(state.salesItems,s.name,avail));
+                    const label=s.name+" — On hand: "+total+" "+(s.unit||"pcs")+" ("+fmtCurr(stockValueOf(state.salesItems,s.name,total))+") · Reserved: "+livePend+" · Available: "+avail;
                     return <option key={s.id||s.name} value={s.name}>{label}</option>;
                   })}
                 </select>
