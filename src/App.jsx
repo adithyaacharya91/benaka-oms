@@ -1762,7 +1762,7 @@ function SupAttendance({ user, state, setState, myStaff, toast }) {
       toast.show("No changes to save — attendance already submitted for "+fmtDate(d),"error");
       return;
     }
-    const newAtts = allToMark.map(s => ({
+    const newAtts = allToMark.filter(s => recordsRef.current[s.id]).map(s => ({
       id: `att_${user.id}_${s.id}_${d}`,
       date: d, supervisorId: user.id, staffId: s.id,
       status: recordsRef.current[s.id] || "present",
@@ -4674,7 +4674,7 @@ function OfficeMarkAttendance({ user, state, setState, toast }) {
 
   const save = () => {
     if(!selExec){toast.show("Select an executive first","error");return;}
-    const newAtts = staffList.map(s=>({
+    const newAtts = staffList.filter(s=>recordsRef.current[s.id]).map(s=>({
       id:`att_${selExec}_${s.id}_${displayDate}`,
       date:displayDate, supervisorId:selExec, staffId:s.id,
       status:recordsRef.current[s.id]||"present",
@@ -6334,7 +6334,7 @@ function OfficeOwnAttendance({ user, state, setState, toast }) {
 
   const setStatus = (id,st) => { recordsRef.current={...recordsRef.current,[id]:st}; setFormTick(t=>t+1); setDirty(true); };
   const save = () => {
-    const atts = officeStaff.map(s=>({ id:"att_"+user.id+"_"+s.id+"_"+displayDate, date:displayDate, supervisorId:user.id, staffId:s.id,
+    const atts = officeStaff.filter(s=>recordsRef.current[s.id]).map(s=>({ id:"att_"+user.id+"_"+s.id+"_"+displayDate, date:displayDate, supervisorId:user.id, staffId:s.id,
       status:recordsRef.current[s.id]||"present", reason:reasonsRef.current[s.id]||"",
       markedAt:new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"}) }));
     setState(p=>({...p,attendance:[...p.attendance.filter(a=>!(a.supervisorId===user.id&&a.date===displayDate)),...atts]}));
