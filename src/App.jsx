@@ -3600,8 +3600,8 @@ function MDAttendance({ state }) {
     .filter(r=>!search||r.staffName.toLowerCase().includes(search.toLowerCase())||r.supervisorName.toLowerCase().includes(search.toLowerCase()))
     .sort((a,b)=>b.date.localeCompare(a.date)||a.staffName.localeCompare(b.staffName));
 
-  const statusColor = s=>({present:T.lime,absent:T.red,half_day:T.amber,on_leave:"#7C3AED",not_marked:T.txt3}[s]||T.txt2);
-  const statusBg    = s=>({present:T.limeL,absent:T.redL,half_day:T.amberL,on_leave:"#EDE9FE",not_marked:T.surf}[s]||T.surf);
+  const statusColor = s=>({present:"#EC4899",absent:T.red,half_day:T.amber,on_leave:"#7C3AED",not_marked:T.txt3}[s]||T.txt2);
+  const statusBg    = s=>({present:"#FCE7F3",absent:T.redL,half_day:T.amberL,on_leave:"#EDE9FE",not_marked:T.surf}[s]||T.surf);
   const statusLabel = s=>({all:"All",present:"Present",absent:"Absent",half_day:"Half Day",on_leave:"On Leave",not_marked:"Not Marked"}[s]||s);
 
   const summary = {
@@ -7313,7 +7313,7 @@ function StockCheckin({ user, state, setState, toast }) {
           </div>
         )}
         <table style={{width:"100%",borderCollapse:"collapse",fontSize:13,marginBottom:12}}>
-          <thead><tr style={{background:T.navyXL}}>{["Product","Qty","Unit","Rate (₹)","Notes",""].map(function(h){return <th key={h} style={{padding:"8px 10px",textAlign:"left",fontSize:11,fontWeight:700,color:T.txt2}}>{h}</th>;})}</tr></thead>
+          <thead><tr style={{background:T.navyXL}}>{["Product","Qty","Unit","Rate (₹)","MRP (₹)","Notes",""].map(function(h){return <th key={h} style={{padding:"8px 10px",textAlign:"left",fontSize:11,fontWeight:700,color:T.txt2}}>{h}</th>;})}</tr></thead>
           <tbody>
             {rows.map(function(row,i){return (
               <tr key={i} style={{borderBottom:"1px solid "+T.bdr}}>
@@ -7321,6 +7321,7 @@ function StockCheckin({ user, state, setState, toast }) {
                 <td style={{padding:"5px 6px",width:80}}><input type="number" value={row.qty} min="0" onChange={function(e){upRow(i,"qty",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}/></td>
                 <td style={{padding:"5px 6px",width:90}}><select value={row.unit} onChange={function(e){upRow(i,"unit",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}>{["pcs","ltr","kg","ml","gm","box","roll","pair"].map(function(u){return <option key={u} value={u}>{u}</option>;})}</select></td>
                 <td style={{padding:"5px 6px",width:100}}><input type="number" min="0" value={row.rate} placeholder={String(stockRateOf(state.salesItems,row.productName)||"")} onChange={function(e){upRow(i,"rate",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none",boxSizing:"border-box"}}/></td>
+                <td style={{padding:"5px 6px",textAlign:"right",color:T.txt2,whiteSpace:"nowrap",fontSize:12}}>{fmtCurr(stockMrpOf(state.salesItems,row.productName))}</td>
                 <td style={{padding:"5px 6px"}}><input value={row.notes} onChange={function(e){upRow(i,"notes",e.target.value);}} placeholder="Optional" style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}/></td>
                 <td style={{padding:"5px 6px",width:36}}>{rows.length>1 && <button onClick={function(){rmRow(i);}} style={{background:"none",border:"none",color:T.red,cursor:"pointer",fontSize:16,padding:"2px"}}>x</button>}</td>
               </tr>
