@@ -346,7 +346,7 @@ const DB = {
       id: tx.id, date: tx.date, type: tx.type, product_id: tx.productId||"",
       product_name: tx.productName||"", qty: Number(tx.qty)||0,
       counter_id: tx.counterId||"", counter_name: tx.counterName||"",
-      request_id: tx.requestId||null, notes: tx.notes||"", done_by: tx.doneBy||"",
+      request_id: tx.requestId||null, notes: tx.notes||"", done_by: tx.doneBy||"", rate: Number(tx.rate)||0, value: Number(tx.value)||0,
     };
     return supabase.from("stock_transactions").upsert(row);
   },
@@ -358,7 +358,7 @@ const DB = {
     const row = {
       id: req.id, date: req.date, counter_id: req.counterId||"",
       counter_name: req.counterName||"", requested_by: req.requestedBy||"",
-      requested_by_name: req.requestedByName||"",
+      requested_by_name: req.requestedByName||"", requestor_id: req.requestorId||null, requestor_name: req.requestorName||null,
       request_type: req.requestType||"counter",
       urgency: req.urgency||"normal",
       items: JSON.stringify(req.items||[]),
@@ -613,7 +613,7 @@ function useSupabaseSync(localState, setLocalState) {
           id: t.id, date: t.date, type: t.type, productId: t.product_id||"",
           productName: t.product_name||"", qty: Number(t.qty)||0,
           counterId: t.counter_id||"", counterName: t.counter_name||"",
-          requestId: t.request_id||null, notes: t.notes||"", doneBy: t.done_by||"",
+          requestId: t.request_id||null, notes: t.notes||"", doneBy: t.done_by||"", rate: Number(t.rate)||0, value: Number(t.value)||0,
         })) : p.stockTransactions,
         holidays: Array.isArray(dbHolidays) && dbHolidays.length>0
           ? dbHolidays.map(h=>({id:h.id, date:h.date, name:h.name, type:h.type||"holiday"}))
@@ -637,7 +637,7 @@ function useSupabaseSync(localState, setLocalState) {
           let items=[]; try{items=JSON.parse(r.items||"[]");}catch(e){}
           return {
             id: r.id, date: r.date, counterId: r.counter_id||"", counterName: r.counter_name||"",
-            requestedBy: r.requested_by||"", requestedByName: r.requested_by_name||"",
+            requestedBy: r.requested_by||"", requestedByName: r.requested_by_name||"", requestorId: r.requestor_id||"", requestorName: r.requestor_name||"",
             requestType: r.request_type||"counter", urgency: r.urgency||"normal",
             items, status: r.status||"pending",
             stockStatus: r.stock_status||r.status||"requested",
@@ -2297,6 +2297,7 @@ function ManagerPortal({ user, state, setState, toast, syncFromCloud, syncStatus
   const [pageHistory, setPageHistory] = useState([]);
   const navTo = (p) => { if(p!==page) setPageHistory(h=>[...h.slice(-4),page]); setPage(p); };
   const navItems = [
+    { id:"stockreport", icon:"📑", label:"Material Report", group:"Inventory", groupIcon:"📦" },
     { id:"dashboard", icon:"🏆", label:"Live Dashboard" },
     { id:"collection", icon:"📊", label:"Collection Report", group:"Collection", groupIcon:"💰" },
     { id:"colldash", icon:"🏦", label:"Collection Dashboard", group:"Collection", groupIcon:"💰" },
@@ -2310,7 +2311,7 @@ function ManagerPortal({ user, state, setState, toast, syncFromCloud, syncStatus
     { id:"myattendance",icon:"✅", label:"My Attendance",     group:"Attendance", groupIcon:"🗓️" },
     { id:"leaves", icon:"✅", label:"Leave Approvals", group:"Attendance", groupIcon:"🗓️" },
     { id:"myleaves", icon:"🌿", label:"My Leave", group:"Attendance", groupIcon:"🗓️" },
-    { id:"stockcheckin", icon:"🏭", label:"Godown Check-in", group:"Inventory", groupIcon:"📦" },
+    { id:"stockcheckin", icon:"🏭", label:"Material In", group:"Inventory", groupIcon:"📦" },
     { id:"stockapproval", icon:"📦", label:"Stock Requests", group:"Inventory", groupIcon:"📦" },
     { id:"inventory", icon:"📊", label:"Inventory", group:"Inventory", groupIcon:"📦" },
     { id:"people", icon:"👥", label:"People & Counters", group:"Team", groupIcon:"👥" },
@@ -2330,6 +2331,7 @@ function ManagerPortal({ user, state, setState, toast, syncFromCloud, syncStatus
 
   return (
     <Shell user={user} state={state} syncStatus={syncStatus} activePage={page} setActivePage={navTo} setState={setState} toast={toast} navItems={navItems} onLogout={()=>setState(p=>({...p,currentUser:null}))} pageHistory={pageHistory}>
+      {page==="stockreport" && <StockReport state={state} toast={toast}/>}
       {page==="dashboard" && <MDDashboard user={user} state={state} syncFromCloud={syncFromCloud}/>}
       {page==="reports"   && <MgrReports user={user} state={state} mySupervisors={mySupervisors} myCounters={myCounters}/>}
       {page==="targetreport" && <TargetFulfillmentReport user={user} state={state}/>}
@@ -3624,6 +3626,7 @@ function MDPortal({ user, state, setState, toast, syncFromCloud, syncStatus="" }
   const [pageHistory, setPageHistory] = useState([]);
   const navTo = (p) => { if(p!==page) setPageHistory(h=>[...h.slice(-4),page]); setPage(p); };
   const navItems = [
+    { id:"stockreport", icon:"📑", label:"Material Report", group:"Inventory", groupIcon:"📦" },
     { id:"dashboard", icon:"🏆", label:"Live Dashboard" },
     { id:"collection", icon:"📊", label:"Collection Report", group:"Collection", groupIcon:"💰" },
     { id:"colldash", icon:"🏦", label:"Collection Dashboard", group:"Collection", groupIcon:"💰" },
@@ -3649,6 +3652,7 @@ function MDPortal({ user, state, setState, toast, syncFromCloud, syncStatus="" }
 
   return (
     <Shell user={user} state={state} syncStatus={syncStatus} activePage={page} setActivePage={navTo} setState={setState} toast={toast} navItems={navItems} onLogout={()=>setState(p=>({...p,currentUser:null}))} pageHistory={pageHistory}>
+      {page==="stockreport" && <StockReport state={state} toast={toast}/>}
       {page==="dashboard"  && <MDDashboard user={user} state={state} syncFromCloud={syncFromCloud}/>}
       {page==="collection"  && <MDCollectionReport user={user} state={state} setState={setState} toast={toast}/>}
       {page==="analysis"   && <CounterAnalysis user={user} state={state}/>}
@@ -4318,6 +4322,7 @@ function OfficePortal({ user, state, setState, toast, syncStatus="" }) {
   const [pageHistory, setPageHistory] = useState([]);
   const navTo = (p) => { if(p!==page) setPageHistory(h=>[...h.slice(-4),page]); setPage(p); };
   const navItems = [
+    { id:"stockreport", icon:"📑", label:"Material Report", group:"Inventory", groupIcon:"📦" },
     { id:"dashboard", icon:"🏆", label:"Live Dashboard" },
     { id:"enter", icon:"✏️", label:"Enter Report", group:"Reports", groupIcon:"📋" },
     { id:"sales", icon:"🛒", label:"Sales Entry", group:"Reports", groupIcon:"📋" },
@@ -4328,7 +4333,7 @@ function OfficePortal({ user, state, setState, toast, syncStatus="" }) {
     { id:"attendance", icon:"👥", label:"Mark Attendance", group:"Attendance", groupIcon:"🗓️" },
     { id:"viewatt", icon:"📅", label:"All Attendance", group:"Attendance", groupIcon:"🗓️" },
     { id:"myleaves", icon:"🌿", label:"My Leave", group:"Attendance", groupIcon:"🗓️" },
-    { id:"stockcheckin",  icon:"🏭", label:"Godown Check-in",     group:"Inventory", groupIcon:"📦" },
+    { id:"stockcheckin",  icon:"🏭", label:"Material In",     group:"Inventory", groupIcon:"📦" },
     { id:"stockrequest",  icon:"📋", label:"Create Stock Request", group:"Inventory", groupIcon:"📦" },
     { id:"stockapproval", icon:"📦", label:"Approve Requests",     group:"Inventory", groupIcon:"📦" },
     { id:"inventory",     icon:"📊", label:"Inventory",            group:"Inventory", groupIcon:"📦" },
@@ -4340,6 +4345,7 @@ function OfficePortal({ user, state, setState, toast, syncStatus="" }) {
 
   return (
     <Shell user={user} state={state} syncStatus={syncStatus} activePage={page} setActivePage={navTo} setState={setState} toast={toast} navItems={navItems} onLogout={()=>setState(p=>({...p,currentUser:null}))} pageHistory={pageHistory}>
+      {page==="stockreport" && <StockReport state={state} toast={toast}/>}
       {page==="enter"        && <OfficeEnterReport user={user} state={state} setState={setState} toast={toast}/>}
       {page==="sales"        && <OfficeSalesEntry user={user} state={state} setState={setState} toast={toast}/>}
       {page==="collection"   && <OfficeCollectionReport user={user} state={state} setState={setState} toast={toast}/>}
@@ -6999,12 +7005,122 @@ function StaffNotesViewer({ user, state, setState, toast }) {
 // ════════════════════════════════════════════════════════════════════════════════
 
 // ─── Stock Check-in (Office/Manager enters stock received from godown) ────────
+// ─── Material Report: Material In + Material Out, by period, export CSV (Excel) / PDF ──
+function StockReport({ state, toast }) {
+  const dr = useDateRange("today");
+  const [kind, setKind] = useState("all");
+  const inR = function(d){ return d >= dr.from && d <= dr.to; };
+  const userName = function(id){ const u = (state.users||[]).find(function(x){ return x.id===id; }); return u ? u.name : (id||""); };
+  const unitOf = function(name){ const i = (state.inventory||[]).find(function(x){ return x.productName===name; }); return i ? (i.unit||"") : ""; };
+
+  const inRows = (state.stockTransactions||[]).filter(function(t){ return t.type==="checkin" && inR(t.date); }).map(function(t){
+    const qty = Number(t.qty)||0;
+    const rate = Number(t.rate) || stockRateOf(state.salesItems, t.productName);
+    return { date:t.date, type:"Material In", product:t.productName, qty:qty, unit:unitOf(t.productName), rate:rate,
+      value: Number(t.value) || qty*rate, source:"Godown", party:"", by:userName(t.doneBy), notes:t.notes||"" };
+  });
+
+  const outRows = [];
+  (state.stockRequests||[]).forEach(function(r){
+    if (!inR(r.date)) return;
+    if (!(r.stockStatus==="dispatched" || r.stockStatus==="delivered")) return;
+    (r.items||[]).forEach(function(it){
+      const q = Number(it.approvedQty)||0;
+      if (q<=0) return;
+      const rate = stockRateOf(state.salesItems, it.productName);
+      const direct = r.requestType==="direct";
+      outRows.push({ date:r.date, type:"Material Out", product:it.productName, qty:q, unit:unitOf(it.productName), rate:rate,
+        value:q*rate, source: direct ? "Direct / Non-Counter" : (r.counterName||"Counter"),
+        party: direct ? (r.requestorName||"") : userName(r.requestedBy),
+        by: userName(r.requestedBy), notes: (it.notes||"") });
+    });
+  });
+
+  const rows = (kind==="in" ? inRows : kind==="out" ? outRows : inRows.concat(outRows))
+    .sort(function(a,b){ return String(b.date).localeCompare(String(a.date)) || a.product.localeCompare(b.product); });
+  const totIn  = inRows.reduce(function(s,x){ return s+x.value; },0);
+  const totOut = outRows.reduce(function(s,x){ return s+x.value; },0);
+  const period = dr.from===dr.to ? dr.from : dr.from+" to "+dr.to;
+  const cols = ["Date","Type","Product","Qty","Unit","Rate (₹)","Value (₹)","Counter / Direct","Requestor / Requested by","Entered / Requested by","Notes"];
+
+  const csvEsc = function(v){ return '"' + String(v==null?"":v).replace(/"/g,'""') + '"'; };
+  const exportCSV = function(){
+    const lines = [cols.map(csvEsc).join(",")];
+    rows.forEach(function(x){ lines.push([x.date,x.type,x.product,x.qty,x.unit,x.rate,x.value,x.source,x.party,x.by,x.notes].map(csvEsc).join(",")); });
+    lines.push(["","","TOTAL Material In","","","",totIn,"","","",""].map(csvEsc).join(","));
+    lines.push(["","","TOTAL Material Out","","","",totOut,"","","",""].map(csvEsc).join(","));
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type:"text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "material_report_" + dr.from + "_to_" + dr.to + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  const esc = function(v){ return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
+  const exportPDF = function(){
+    const w = window.open("", "_blank");
+    if (!w) { if (toast) toast.show("Allow pop-ups to export PDF","error"); return; }
+    const body = rows.map(function(x){
+      return "<tr><td>"+esc(x.date)+"</td><td>"+esc(x.type)+"</td><td>"+esc(x.product)+"</td><td style='text-align:right'>"+esc(x.qty)+" "+esc(x.unit)+"</td><td style='text-align:right'>"+esc(x.rate)+"</td><td style='text-align:right'>"+esc(x.value)+"</td><td>"+esc(x.source)+"</td><td>"+esc(x.party)+"</td><td>"+esc(x.by)+"</td><td>"+esc(x.notes)+"</td></tr>";
+    }).join("");
+    w.document.write("<html><head><title>Material Report "+esc(period)+"</title><style>body{font-family:Arial,sans-serif;font-size:11px;margin:20px}h2{margin:0 0 4px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:4px 6px;text-align:left}th{background:#f0f4f8}tfoot td{font-weight:bold}</style></head><body>"
+      + "<h2>Material Report</h2><div>Period: "+esc(period)+" &nbsp;|&nbsp; Filter: "+esc(kind==="all"?"All":kind==="in"?"Material In":"Material Out")+"</div><br/>"
+      + "<table><thead><tr>"+cols.map(function(h){ return "<th>"+esc(h)+"</th>"; }).join("")+"</tr></thead><tbody>"+body+"</tbody>"
+      + "<tfoot><tr><td colspan='6'>Total Material In</td><td style='text-align:right'>"+esc(fmtCurr(totIn))+"</td><td colspan='3'></td></tr>"
+      + "<tr><td colspan='6'>Total Material Out</td><td style='text-align:right'>"+esc(fmtCurr(totOut))+"</td><td colspan='3'></td></tr></tfoot></table></body></html>");
+    w.document.close(); w.focus(); setTimeout(function(){ w.print(); }, 300);
+  };
+
+  return (
+    <div>
+      <div style={{fontSize:18,fontWeight:800,marginBottom:4}}>Material Report</div>
+      <div style={{fontSize:13,color:T.txt2,marginBottom:14}}>Material In and Material Out with value, counter / direct sale and requestor</div>
+      <DateRangePicker range={dr.range} setRange={dr.setRange} customFrom={dr.customFrom} setCustomFrom={dr.setCustomFrom} customTo={dr.customTo} setCustomTo={dr.setCustomTo}/>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}>
+        {[["all","All"],["in","Material In"],["out","Material Out"]].map(function(k){
+          return (<button key={k[0]} onClick={function(){ setKind(k[0]); }} style={{padding:"6px 14px",borderRadius:20,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
+            border:"1px solid "+(kind===k[0]?T.navy:T.bdrS), background:kind===k[0]?T.navy:"transparent", color:kind===k[0]?"#fff":T.txt2}}>{k[1]}</button>);
+        })}
+        <span style={{flex:1}}/>
+        <Btn onClick={exportCSV} variant="outline" size="sm">⬇ Excel (CSV)</Btn>
+        <Btn onClick={exportPDF} variant="outline" size="sm">⬇ PDF</Btn>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:10,marginBottom:14}}>
+        <Card style={{textAlign:"center",padding:10}}><div style={{fontSize:18,fontWeight:800,color:T.grn}}>{fmtCurr(totIn)}</div><div style={{fontSize:11,color:T.txt2}}>Material In value</div></Card>
+        <Card style={{textAlign:"center",padding:10}}><div style={{fontSize:18,fontWeight:800,color:T.amber}}>{fmtCurr(totOut)}</div><div style={{fontSize:11,color:T.txt2}}>Material Out value</div></Card>
+        <Card style={{textAlign:"center",padding:10}}><div style={{fontSize:18,fontWeight:800,color:T.navy}}>{rows.length}</div><div style={{fontSize:11,color:T.txt2}}>Entries</div></Card>
+      </div>
+      <div style={{overflowX:"auto"}}>
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:12,background:"#fff"}}>
+          <thead><tr style={{background:T.navyXL}}>{cols.map(function(h){ return <th key={h} style={{padding:"8px 10px",textAlign:"left",fontSize:11,fontWeight:700,color:T.txt2,whiteSpace:"nowrap"}}>{h}</th>; })}</tr></thead>
+          <tbody>
+            {rows.length===0 && <tr><td colSpan={cols.length} style={{textAlign:"center",padding:24,color:T.txt3}}>No entries for this period.</td></tr>}
+            {rows.map(function(x,i){ return (
+              <tr key={i} style={{borderBottom:"1px solid "+T.bdr}}>
+                <td style={{padding:"7px 10px",whiteSpace:"nowrap"}}>{fmtDate(x.date)}</td>
+                <td style={{padding:"7px 10px",fontWeight:700,color:x.type==="Material In"?T.grn:T.amber}}>{x.type}</td>
+                <td style={{padding:"7px 10px",fontWeight:600}}>{x.product}</td>
+                <td style={{padding:"7px 10px",textAlign:"right"}}>{x.qty} {x.unit}</td>
+                <td style={{padding:"7px 10px",textAlign:"right"}}>{fmtCurr(x.rate)}</td>
+                <td style={{padding:"7px 10px",textAlign:"right",fontWeight:700}}>{fmtCurr(x.value)}</td>
+                <td style={{padding:"7px 10px"}}>{x.source}</td>
+                <td style={{padding:"7px 10px"}}>{x.party||"—"}</td>
+                <td style={{padding:"7px 10px"}}>{x.by}</td>
+                <td style={{padding:"7px 10px",color:T.txt2}}>{x.notes}</td>
+              </tr>
+            );})}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function StockCheckin({ user, state, setState, toast }) {
-  const [rows, setRows]     = useState([{ productName:"", qty:"", unit:"pcs", notes:"" }]);
+  const [rows, setRows]     = useState([{ productName:"", qty:"", unit:"pcs", rate:"", notes:"" }]);
   const [date, setDate]     = useState(today());
   const [saving, setSaving] = useState(false);
 
-  const addRow = () => setRows(p=>[...p,{productName:"",qty:"",unit:"pcs",notes:""}]);
+  const addRow = () => setRows(p=>[...p,{productName:"",qty:"",unit:"pcs",rate:"",notes:""}]);
   const rmRow  = i => setRows(p=>p.filter((_,j)=>j!==i));
   const upRow  = (i,k,v) => setRows(p=>p.map((r,j)=>j===i?{...r,[k]:v}:r));
 
@@ -7017,9 +7133,12 @@ function StockCheckin({ user, state, setState, toast }) {
     const inv = [...(state.inventory||[])];
     const txs = [];
 
+    const rateUpd = {};
     valid.forEach(row => {
       const name = row.productName.trim();
       const qty  = Number(row.qty);
+      const rate = (row.rate!==undefined && row.rate!=="") ? Number(row.rate) : stockRateOf(state.salesItems,name);
+      if (row.rate!==undefined && row.rate!=="") rateUpd[name] = rate;
       const idx  = inv.findIndex(i=>i.productName===name);
       if (idx >= 0) {
         // Replace the item with a new object (immutable)
@@ -7031,10 +7150,22 @@ function StockCheckin({ user, state, setState, toast }) {
           currentStock:qty, minStock:0, lastUpdated:date, updatedBy:user.id });
       }
       txs.push({ id:"tx_ci_"+name+"_"+Date.now()+"_"+Math.random().toString(36).slice(2),
-        date, type:"checkin", productName:name, qty,
+        date, type:"checkin", productName:name, qty, rate: rate, value: qty*rate,
         counterId:"GODOWN", counterName:"Godown", notes:row.notes||"", doneBy:user.id });
     });
 
+    // Save any rate typed at check-in to the Sales Items master (same rate used everywhere)
+    const siList = [...(state.salesItems||[])];
+    const siChanged = [];
+    Object.keys(rateUpd).forEach(function(n){
+      const idx = siList.findIndex(function(s){ return s.name===n; });
+      const item = idx>=0 ? Object.assign({}, siList[idx], { rate: rateUpd[n] })
+                          : { id:"si_"+Date.now()+"_"+siChanged.length, name:n, unit:"pcs", category:"general", rate:rateUpd[n], active:true };
+      if (idx>=0) siList[idx] = item; else siList.push(item);
+      siChanged.push(item);
+    });
+    if (siChanged.length) setState(p=>({...p, salesItems: siList}));
+    siChanged.forEach(function(item){ DB.upsertSalesItem(item).catch(console.error); });
     setState(p=>({...p, inventory:inv,
       stockTransactions:[...(p.stockTransactions||[]),...txs]}));
     // Update each inventory item - PATCH existing, POST new
@@ -7056,14 +7187,14 @@ function StockCheckin({ user, state, setState, toast }) {
     })).catch(console.error);
     for (const tx of txs) await DB.upsertStockTransaction(tx).catch(console.error);
     toast.show("✅ Checked in "+valid.length+" product(s)");
-    setRows([{productName:"",qty:"",unit:"pcs",notes:""}]);
+    setRows([{productName:"",qty:"",unit:"pcs",rate:"",notes:""}]);
     setSaving(false);
   };
   const recentCi = (state.stockTransactions||[]).filter(function(t){return t.type==="checkin";}).sort(function(a,b){return b.date.localeCompare(a.date);}).slice(0,10);
 
   return (
     <div style={{padding:20}}>
-      <div style={{fontSize:18,fontWeight:800,marginBottom:4}}>Godown Check-in</div>
+      <div style={{fontSize:18,fontWeight:800,marginBottom:4}}>Material In</div>
       <div style={{fontSize:13,color:T.txt2,marginBottom:16}}>Record stock received into godown</div>
       <Card style={{marginBottom:16}}>
         <div style={{marginBottom:14}}>
@@ -7091,13 +7222,14 @@ function StockCheckin({ user, state, setState, toast }) {
           </div>
         )}
         <table style={{width:"100%",borderCollapse:"collapse",fontSize:13,marginBottom:12}}>
-          <thead><tr style={{background:T.navyXL}}>{["Product","Qty","Unit","Notes",""].map(function(h){return <th key={h} style={{padding:"8px 10px",textAlign:"left",fontSize:11,fontWeight:700,color:T.txt2}}>{h}</th>;})}</tr></thead>
+          <thead><tr style={{background:T.navyXL}}>{["Product","Qty","Unit","Rate (₹)","Notes",""].map(function(h){return <th key={h} style={{padding:"8px 10px",textAlign:"left",fontSize:11,fontWeight:700,color:T.txt2}}>{h}</th>;})}</tr></thead>
           <tbody>
             {rows.map(function(row,i){return (
               <tr key={i} style={{borderBottom:"1px solid "+T.bdr}}>
                 <td style={{padding:"5px 6px"}}><input list="ci-products" value={row.productName} onChange={function(e){upRow(i,"productName",e.target.value);}} placeholder="Product name" style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none",boxSizing:"border-box"}}/></td>
                 <td style={{padding:"5px 6px",width:80}}><input type="number" value={row.qty} min="0" onChange={function(e){upRow(i,"qty",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}/></td>
                 <td style={{padding:"5px 6px",width:90}}><select value={row.unit} onChange={function(e){upRow(i,"unit",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}>{["pcs","ltr","kg","ml","gm","box","roll","pair"].map(function(u){return <option key={u} value={u}>{u}</option>;})}</select></td>
+                <td style={{padding:"5px 6px",width:100}}><input type="number" min="0" value={row.rate} placeholder={String(stockRateOf(state.salesItems,row.productName)||"")} onChange={function(e){upRow(i,"rate",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none",boxSizing:"border-box"}}/></td>
                 <td style={{padding:"5px 6px"}}><input value={row.notes} onChange={function(e){upRow(i,"notes",e.target.value);}} placeholder="Optional" style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}/></td>
                 <td style={{padding:"5px 6px",width:36}}>{rows.length>1 && <button onClick={function(){rmRow(i);}} style={{background:"none",border:"none",color:T.red,cursor:"pointer",fontSize:16,padding:"2px"}}>x</button>}</td>
               </tr>
@@ -7142,6 +7274,27 @@ function StockRequest({ user, state, setState, toast }) {
   const [saving, setSaving]   = useState(false);
   const [editingReq, setEditingReq] = useState(null);
   const [editRows, setEditRows]     = useState([]);
+  const [requestors, setRequestors] = useState([]);
+  const [requestorId, setRequestorId] = useState("");
+  const [newRequestor, setNewRequestor] = useState("");
+  const [addingRequestor, setAddingRequestor] = useState(false);
+  useEffect(function(){
+    fetch(SUPABASE_URL+"/rest/v1/stock_requestors?select=*&order=name",{headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY}})
+      .then(function(r){ return r.json(); })
+      .then(function(d){ if (Array.isArray(d)) setRequestors(d); })
+      .catch(console.error);
+  },[]);
+  const saveRequestor = function(){
+    const nm = newRequestor.trim();
+    if (!nm) { toast.show("Enter the requestor name","error"); return; }
+    const rq = { id:"rq_"+Date.now(), name:nm };
+    setRequestors(function(p){ return [...p, rq].sort(function(a,b){ return a.name.localeCompare(b.name); }); });
+    setRequestorId(rq.id); setNewRequestor(""); setAddingRequestor(false);
+    fetch(SUPABASE_URL+"/rest/v1/stock_requestors",{method:"POST",
+      headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY,"Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=minimal"},
+      body:JSON.stringify([rq])}).catch(console.error);
+    toast.show("Requestor saved: "+nm);
+  };
 
   const addRow = () => setRows(p=>[...p,{productName:"",qty:"",notes:""}]);
   const rmRow  = i => setRows(p=>p.filter((_,j)=>j!==i));
@@ -7153,6 +7306,8 @@ function StockRequest({ user, state, setState, toast }) {
     const valid = rows.filter(r=>r.productName.trim()&&Number(r.qty)>0);
     if (!valid.length) { toast.show("Add at least one product with quantity","error"); return; }
     setSaving(true);
+    const rqObj = requestors.find(function(r){ return r.id===requestorId; });
+    if (requestType==="direct" && !rqObj) { toast.show("Select or add the requestor for this direct sale","error"); setSaving(false); return; }
     const counter = (requestType==="counter"&&selCounterId) ? (state.counters||[]).find(c=>c.id===selCounterId) : null;
     const req = {
       id: "req_"+user.id+"_"+Date.now(),
@@ -7161,6 +7316,8 @@ function StockRequest({ user, state, setState, toast }) {
       counterName: requestType==="direct" ? "Direct Sales" : (counter?counter.name:""),
       requestedBy: user.id,
       requestedByName: user.name,
+      requestorId: requestType==="direct" ? rqObj.id : "",
+      requestorName: requestType==="direct" ? rqObj.name : "",
       requestType: requestType,
       urgency,
       items: valid.map(r=>({productName:r.productName.trim(),qty:Number(r.qty),approvedQty:null,notes:r.notes||"",urgency})),
@@ -7268,6 +7425,29 @@ function StockRequest({ user, state, setState, toast }) {
             }}>{label}</button>
           ))}
         </div>
+        {requestType==="direct" && (
+          <div style={{marginBottom:14}}>
+            <label style={{fontSize:11,fontWeight:700,color:T.txt2,display:"block",marginBottom:5,textTransform:"uppercase"}}>Requestor (Direct / Non-Counter)</label>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+              <select value={requestorId} onChange={function(e){
+                  if (e.target.value==="__new") { setAddingRequestor(true); setRequestorId(""); }
+                  else { setAddingRequestor(false); setRequestorId(e.target.value); }
+                }}
+                style={{padding:"9px 12px",border:"1px solid "+T.bdrS,borderRadius:8,fontSize:13,fontFamily:"inherit",outline:"none",minWidth:240}}>
+                <option value="">— Select requestor —</option>
+                {requestors.map(function(r){ return <option key={r.id} value={r.id}>{r.name}</option>; })}
+                <option value="__new">+ Add new requestor…</option>
+              </select>
+              {addingRequestor && (
+                <span style={{display:"inline-flex",gap:6,alignItems:"center"}}>
+                  <input value={newRequestor} placeholder="Requestor name" onChange={function(e){ setNewRequestor(e.target.value); }}
+                    style={{padding:"9px 12px",border:"1px solid "+T.bdrS,borderRadius:8,fontSize:13,fontFamily:"inherit",outline:"none",minWidth:200}}/>
+                  <Btn onClick={saveRequestor} variant="amber" size="sm">Save requestor</Btn>
+                </span>
+              )}
+            </div>
+          </div>
+        )}
         {requestType==="counter" && (
           <div style={{marginBottom:14}}>
             <label style={{fontSize:11,fontWeight:700,color:T.txt2,display:"block",marginBottom:5,textTransform:"uppercase"}}>
@@ -7401,7 +7581,7 @@ function StockRequest({ user, state, setState, toast }) {
                 <div>
                   <div style={{fontWeight:700,fontSize:13}}>
                     {req.requestType==="direct"
-                      ? <span style={{color:"#7C3AED"}}>🚗 Direct Sales</span>
+                      ? <span style={{color:"#7C3AED"}}>🚗 Direct Sales{req.requestorName?" — "+req.requestorName:""}</span>
                       : <span>{req.counterName||"No counter"}</span>
                     } · {fmtDate(req.date)}
                     {req.urgency==="urgent"&&<span style={{marginLeft:6,color:T.red,fontSize:11,fontWeight:800}}>🔴 URGENT</span>}
@@ -7433,7 +7613,7 @@ function StockRequest({ user, state, setState, toast }) {
                 <div>
                   <div style={{fontWeight:600,fontSize:13}}>
                     {req.requestType==="direct"
-                      ? <span style={{color:"#7C3AED"}}>🚗 Direct</span>
+                      ? <span style={{color:"#7C3AED"}}>🚗 Direct{req.requestorName?" — "+req.requestorName:""}</span>
                       : req.counterName||"No counter"
                     } · {fmtDate(req.date)}
                   </div>
@@ -7635,7 +7815,7 @@ function StockRequestsApproval({ user, state, setState, toast }) {
                 <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",flexWrap:"wrap",gap:8}}>
                   <div style={{flex:1}}>
                     <div style={{fontWeight:700,fontSize:14}}>
-                      {req.requestType==="direct"?"Direct Sales":(req.counterName||"No counter")}
+                      {req.requestType==="direct"?"Direct Sales"+(req.requestorName?" — "+req.requestorName:""):(req.counterName||"No counter")}
                       {req.urgency==="urgent" && <span style={{marginLeft:8,color:T.red,fontSize:11,fontWeight:800}}>URGENT</span>}
                     </div>
                     <div style={{fontSize:12,color:T.txt2,marginTop:2}}>{fmtDate(req.date)} - by {req.requestedByName} · {fmtCurr(req.items.reduce(function(s,it){return s+stockValueOf(state.salesItems,it.productName,it.qty);},0))}</div>
