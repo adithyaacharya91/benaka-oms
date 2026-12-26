@@ -1444,7 +1444,7 @@ function SupervisorPortal({ user, state, setState, toast, syncStatus="" }) {
 
   return (
     <Shell user={user} state={state} syncStatus={syncStatus} activePage={page} setActivePage={navTo} setState={setState} toast={toast} navItems={navItems} onLogout={()=>setState(p=>({...p,currentUser:null}))} pageHistory={pageHistory}>
-      {page==="dashboard" && <SupDashboard user={user} state={state} myStaff={myStaff} myCounter={myCounter} todayRevenue={todayRevenue} todayAtt={todayAtt} setPage={setPage}/>}
+      {page==="dashboard" && <div><CollectionSummary state={state} user={user}/><SupDashboard user={user} state={state} myStaff={myStaff} myCounter={myCounter} todayRevenue={todayRevenue} todayAtt={todayAtt} setPage={setPage}/></div>}
       {page==="attendance" && <SupAttendance user={user} state={state} setState={setState} myStaff={myStaff} toast={toast}/>}
       {page==="report" && <SupReport user={user} state={state} setState={setState} toast={toast}/>}
       {page==="myleaves" && <LeavePortal user={user} state={state} setState={setState} toast={toast} role="supervisor"/>}
@@ -1460,6 +1460,85 @@ function SupervisorPortal({ user, state, setState, toast, syncStatus="" }) {
       {page==="staffleaves" && <PlannedLeavePortal user={user} state={state} setState={setState} toast={toast} mode="executive"/>}
       {page==="directory"   && <StaffDirectory state={state}/>}
     </Shell>
+  );
+}
+
+// ─── Collection summary card: shared by Executive, Manager and Office (scoped by role) ──
+function CollectionSummary({ state, user }) {
+  const dr = useDateRange("today");
+  const role = user && user.role;
+  const managed = (state.users||[]).filter(function(u){ return u.managerId === user.id; }).map(function(u){ return u.id; });
+  const scopeIds = (role==="md" || role==="office") ? null
+                 : role==="manager" ? [user.id].concat(managed)
+                 : [user.id];
+  const inScope = function(r){ return scopeIds === null || scopeIds.indexOf(r.supervisorId) >= 0; };
+  const rows = (state.collectionReports||[]).filter(function(r){ return inScope(r) && r.date >= dr.from && r.date <= dr.to; });
+  const sumBank = function(r){ return (r.bankEntries||[]).reduce(function(a,b){ return a+(Number(b.amount)||0); },0); };
+  const sumExp  = function(r){ return (r.expenses||[]).reduce(function(a,b){ return a+(Number(b.amount)||0); },0); };
+  const bank = rows.reduce(function(a,r){ return a+sumBank(r); },0);
+  const exp  = rows.reduce(function(a,r){ return a+sumExp(r); },0);
+  const net  = bank - exp;
+  const days = new Set(rows.map(function(r){ return r.date; })).size;
+  const bySup = {};
+  rows.forEach(function(r){
+    const k = r.supervisorId || "?";
+    if (!bySup[k]) bySup[k] = { id:k, bank:0, exp:0, days:0 };
+    bySup[k].bank += sumBank(r); bySup[k].exp += sumExp(r); bySup[k].days += 1;
+  });
+  const list = Object.values(bySup).sort(function(a,b){ return b.bank-a.bank; });
+  return (
+    <Card style={{ marginBottom:16, borderTop:"3px solid "+T.navy }}>
+      <div style={{ fontSize:14, fontWeight:800, color:T.navy, marginBottom:10 }}>💰 Collection — {dr.label}</div>
+      <DateRangePicker range={dr.range} setRange={dr.setRange} customFrom={dr.customFrom} setCustomFrom={dr.setCustomFrom} customTo={dr.customTo} setCustomTo={dr.setCustomTo}/>
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))", gap:10, margin:"12px 0" }}>
+        <div style={{ background:T.navyXL, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+          <div style={{ fontSize:10, color:T.txt2, textTransform:"uppercase" }}>Bank In</div>
+          <div style={{ fontSize:18, fontWeight:800, color:T.navy }}>{fmtCurr(bank)}</div>
+        </div>
+        <div style={{ background:T.redL, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+          <div style={{ fontSize:10, color:T.red, textTransform:"uppercase" }}>Expenses</div>
+          <div style={{ fontSize:18, fontWeight:800, color:T.red }}>{fmtCurr(exp)}</div>
+        </div>
+        <div style={{ background:net>=0?T.grnL:T.redL, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+          <div style={{ fontSize:10, color:net>=0?T.grn:T.red, textTransform:"uppercase" }}>Net</div>
+          <div style={{ fontSize:18, fontWeight:800, color:net>=0?T.grn:T.red }}>{fmtCurr(net)}</div>
+        </div>
+        <div style={{ background:T.surf, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+          <div style={{ fontSize:10, color:T.txt2, textTransform:"uppercase" }}>Days Reported</div>
+          <div style={{ fontSize:18, fontWeight:800, color:T.txt }}>{days}</div>
+        </div>
+      </div>
+      {list.length===0 ? (
+        <div style={{ fontSize:12, color:T.txt3 }}>No collection reports for this period.</div>
+      ) : (
+        <div style={{ overflowX:"auto" }}>
+          <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+            <thead><tr style={{ background:T.navyXL }}>
+              <th style={{ padding:"7px 10px", textAlign:"left" }}>Executive</th>
+              <th style={{ padding:"7px 10px", textAlign:"right" }}>Bank In</th>
+              <th style={{ padding:"7px 10px", textAlign:"right" }}>Expenses</th>
+              <th style={{ padding:"7px 10px", textAlign:"right" }}>Net</th>
+              <th style={{ padding:"7px 10px", textAlign:"right" }}>Days</th>
+            </tr></thead>
+            <tbody>
+              {list.map(function(row){
+                const u = (state.users||[]).find(function(x){ return x.id===row.id; });
+                const n = row.bank - row.exp;
+                return (
+                  <tr key={row.id} style={{ borderBottom:"1px solid "+T.bdr }}>
+                    <td style={{ padding:"7px 10px", fontWeight:600 }}>{u ? u.name : row.id}</td>
+                    <td style={{ padding:"7px 10px", textAlign:"right" }}>{fmtCurr(row.bank)}</td>
+                    <td style={{ padding:"7px 10px", textAlign:"right", color:T.red }}>{fmtCurr(row.exp)}</td>
+                    <td style={{ padding:"7px 10px", textAlign:"right", fontWeight:700, color:n>=0?T.grn:T.red }}>{fmtCurr(n)}</td>
+                    <td style={{ padding:"7px 10px", textAlign:"right", color:T.txt2 }}>{row.days}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -2251,7 +2330,7 @@ function ManagerPortal({ user, state, setState, toast, syncFromCloud, syncStatus
 
   return (
     <Shell user={user} state={state} syncStatus={syncStatus} activePage={page} setActivePage={navTo} setState={setState} toast={toast} navItems={navItems} onLogout={()=>setState(p=>({...p,currentUser:null}))} pageHistory={pageHistory}>
-      {page==="dashboard" && <MgrDashboard user={user} state={state} mySupervisors={mySupervisors} myCounters={myCounters} setPage={setPage}/>}
+      {page==="dashboard" && <div><CollectionSummary state={state} user={user}/><MgrDashboard user={user} state={state} mySupervisors={mySupervisors} myCounters={myCounters} setPage={setPage}/></div>}
       {page==="reports"   && <MgrReports user={user} state={state} mySupervisors={mySupervisors} myCounters={myCounters}/>}
       {page==="targetreport" && <TargetFulfillmentReport user={user} state={state}/>}
       {page==="leaves"    && <MgrLeaves user={user} state={state} setState={setState} toast={toast} syncFromCloud={syncFromCloud}/>}
@@ -3684,6 +3763,22 @@ function MDDashboard({ user, state, syncFromCloud }) {
     return [customFrom||today(), customTo||today()];
   };
   const [from, to] = getRange();
+  // Collections for the selected range (today / week / month / quarter / year / custom)
+  const colRange = (state.collectionReports||[]).filter(function(r){ return r.date >= from && r.date <= to; });
+  const sumBank = function(r){ return (r.bankEntries||[]).reduce(function(a,b){ return a+(Number(b.amount)||0); },0); };
+  const sumExp  = function(r){ return (r.expenses||[]).reduce(function(a,b){ return a+(Number(b.amount)||0); },0); };
+  const colBank = colRange.reduce(function(a,r){ return a+sumBank(r); },0);
+  const colExp  = colRange.reduce(function(a,r){ return a+sumExp(r); },0);
+  const colNet  = colBank - colExp;
+  const colDays = new Set(colRange.map(function(r){ return r.date; })).size;
+  const colBySup = {};
+  colRange.forEach(function(r){
+    const k = r.supervisorId || "?";
+    if (!colBySup[k]) colBySup[k] = { id:k, bank:0, exp:0, days:0 };
+    colBySup[k].bank += sumBank(r); colBySup[k].exp += sumExp(r); colBySup[k].days += 1;
+  });
+  const colRows = Object.values(colBySup).sort(function(a,b){ return b.bank-a.bank; });
+  const colLabel = dateRange==="today" ? "Today" : (from===to ? fmtDate(from) : fmtDate(from)+" → "+fmtDate(to));
 
   const reports = state.serviceReports.filter(r => r.date >= from && r.date <= to);
   const totalRevenue = reports.reduce((s,r)=>s+r.totalAmount,0);
@@ -3858,7 +3953,58 @@ function MDDashboard({ user, state, syncFromCloud }) {
           <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><span style={{ width:12, height:12, background:T.amber, borderRadius:2, display:"inline-block" }}/> Today</span>
           <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><span style={{ width:12, height:12, background:T.navy, borderRadius:2, display:"inline-block" }}/> Other days</span>
         </div>
-      </Card> <div style={{ fontSize:14, fontWeight:700, marginBottom:12 }}>Counter Status — {dateRange==="today"?"Today":from===to?fmtDate(from):fmtDate(from)+" → "+fmtDate(to)}</div>
+      </Card> <Card style={{ marginBottom:16, borderTop:"3px solid "+T.navy }}>
+          <div style={{ fontSize:14, fontWeight:800, color:T.navy, marginBottom:12 }}>💰 Collection — {colLabel}</div>
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))", gap:10, marginBottom:12 }}>
+            <div style={{ background:T.navyXL, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+              <div style={{ fontSize:10, color:T.txt2, textTransform:"uppercase" }}>Bank In</div>
+              <div style={{ fontSize:18, fontWeight:800, color:T.navy }}>{fmtCurr(colBank)}</div>
+            </div>
+            <div style={{ background:T.redL, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+              <div style={{ fontSize:10, color:T.red, textTransform:"uppercase" }}>Expenses</div>
+              <div style={{ fontSize:18, fontWeight:800, color:T.red }}>{fmtCurr(colExp)}</div>
+            </div>
+            <div style={{ background:colNet>=0?T.grnL:T.redL, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+              <div style={{ fontSize:10, color:colNet>=0?T.grn:T.red, textTransform:"uppercase" }}>Net</div>
+              <div style={{ fontSize:18, fontWeight:800, color:colNet>=0?T.grn:T.red }}>{fmtCurr(colNet)}</div>
+            </div>
+            <div style={{ background:T.surf, borderRadius:8, padding:"10px 12px", textAlign:"center" }}>
+              <div style={{ fontSize:10, color:T.txt2, textTransform:"uppercase" }}>Days Reported</div>
+              <div style={{ fontSize:18, fontWeight:800, color:T.txt }}>{colDays}</div>
+            </div>
+          </div>
+          {colRows.length===0 ? (
+            <div style={{ fontSize:12, color:T.txt3 }}>No collection reports for this period.</div>
+          ) : (
+            <div style={{ overflowX:"auto" }}>
+              <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+                <thead><tr style={{ background:T.navyXL }}>
+                  <th style={{ padding:"7px 10px", textAlign:"left" }}>Executive</th>
+                  <th style={{ padding:"7px 10px", textAlign:"right" }}>Bank In</th>
+                  <th style={{ padding:"7px 10px", textAlign:"right" }}>Expenses</th>
+                  <th style={{ padding:"7px 10px", textAlign:"right" }}>Net</th>
+                  <th style={{ padding:"7px 10px", textAlign:"right" }}>Days</th>
+                </tr></thead>
+                <tbody>
+                  {colRows.map(function(row){
+                    const u = (state.users||[]).find(function(x){ return x.id===row.id; });
+                    const net = row.bank - row.exp;
+                    return (
+                      <tr key={row.id} style={{ borderBottom:"1px solid "+T.bdr }}>
+                        <td style={{ padding:"7px 10px", fontWeight:600 }}>{u ? u.name : row.id}</td>
+                        <td style={{ padding:"7px 10px", textAlign:"right" }}>{fmtCurr(row.bank)}</td>
+                        <td style={{ padding:"7px 10px", textAlign:"right", color:T.red }}>{fmtCurr(row.exp)}</td>
+                        <td style={{ padding:"7px 10px", textAlign:"right", fontWeight:700, color:net>=0?T.grn:T.red }}>{fmtCurr(net)}</td>
+                        <td style={{ padding:"7px 10px", textAlign:"right", color:T.txt2 }}>{row.days}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+        <div style={{ fontSize:14, fontWeight:700, marginBottom:12 }}>Counter Status — {dateRange==="today"?"Today":from===to?fmtDate(from):fmtDate(from)+" → "+fmtDate(to)}</div>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(230px,1fr))", gap:14, marginBottom:20 }}>
         {counterStats.map(c => (
           <Card key={c.id} style={{ borderTop:"3px solid "+(c.todayAmt>0||c.todayRep?T.grn:c.total>0?T.amber:T.bdr), padding:16 }}>
@@ -4205,7 +4351,7 @@ function OfficePortal({ user, state, setState, toast, syncStatus="" }) {
       {page==="stockcheckin"  && <StockCheckin user={user} state={state} setState={setState} toast={toast}/>}
       {page==="stockapproval" && <StockRequestsApproval user={user} state={state} setState={setState} toast={toast}/>}
       {page==="inventory"     && <InventoryDashboard user={user} state={state} setState={setState} toast={toast}/>}
-      {page==="colldash"     && <CollectionDashboard state={state} user={user}/>}
+      {page==="colldash"     && <div><CollectionSummary state={state} user={user}/><CollectionDashboard state={state} user={user}/></div>}
       {page==="execreport"   && <ExecutiveReportGenerator state={state}/>}
       {page==="export"       && <OfficeExport state={state} toast={toast}/>}
       {page==="directory"    && <StaffDirectory state={state}/>}
