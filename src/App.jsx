@@ -7207,7 +7207,7 @@ function StockReport({ state, toast }) {
 }
 
 function StockCheckin({ user, state, setState, toast }) {
-  const [rows, setRows]     = useState([{ productName:"", qty:"", unit:"pcs", rate:"", notes:"" }]);
+  const [rows, setRows]     = useState([{ productName:"", qty:"", unit:"pcs", rate:"", mrp:"", notes:"" }]);
   const [date, setDate]     = useState(today());
   const [saving, setSaving] = useState(false);
 
@@ -7225,11 +7225,13 @@ function StockCheckin({ user, state, setState, toast }) {
     const txs = [];
 
     const rateUpd = {};
+    const mrpUpd = {};
     valid.forEach(row => {
       const name = row.productName.trim();
       const qty  = Number(row.qty);
       const rate = (row.rate!==undefined && row.rate!=="") ? Number(row.rate) : stockRateOf(state.salesItems,name);
       if (row.rate!==undefined && row.rate!=="") rateUpd[name] = rate;
+      if (row.mrp!==undefined && row.mrp!=="") mrpUpd[name] = Number(row.mrp);
       const idx  = inv.findIndex(i=>i.productName===name);
       if (idx >= 0) {
         // Replace the item with a new object (immutable)
@@ -7248,10 +7250,14 @@ function StockCheckin({ user, state, setState, toast }) {
     // Save any rate typed at check-in to the Sales Items master (same rate used everywhere)
     const siList = [...(state.salesItems||[])];
     const siChanged = [];
-    Object.keys(rateUpd).forEach(function(n){
+    const siNames = Array.from(new Set([...Object.keys(rateUpd), ...Object.keys(mrpUpd)]));
+    siNames.forEach(function(n){
       const idx = siList.findIndex(function(s){ return s.name===n; });
-      const item = idx>=0 ? Object.assign({}, siList[idx], { rate: rateUpd[n] })
-                          : { id:"si_"+Date.now()+"_"+siChanged.length, name:n, unit:"pcs", category:"general", rate:rateUpd[n], active:true };
+      const extra = {};
+      if (rateUpd[n]!==undefined) extra.rate = rateUpd[n];
+      if (mrpUpd[n]!==undefined)  extra.mrp  = mrpUpd[n];
+      const item = idx>=0 ? Object.assign({}, siList[idx], extra)
+                          : Object.assign({ id:"si_"+Date.now()+"_"+siChanged.length, name:n, unit:"pcs", category:"general", rate:0, mrp:0, active:true }, extra);
       if (idx>=0) siList[idx] = item; else siList.push(item);
       siChanged.push(item);
     });
@@ -7321,7 +7327,7 @@ function StockCheckin({ user, state, setState, toast }) {
                 <td style={{padding:"5px 6px",width:80}}><input type="number" value={row.qty} min="0" onChange={function(e){upRow(i,"qty",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}/></td>
                 <td style={{padding:"5px 6px",width:90}}><select value={row.unit} onChange={function(e){upRow(i,"unit",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}>{["pcs","ltr","kg","ml","gm","box","roll","pair"].map(function(u){return <option key={u} value={u}>{u}</option>;})}</select></td>
                 <td style={{padding:"5px 6px",width:100}}><input type="number" min="0" value={row.rate} placeholder={String(stockRateOf(state.salesItems,row.productName)||"")} onChange={function(e){upRow(i,"rate",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none",boxSizing:"border-box"}}/></td>
-                <td style={{padding:"5px 6px",textAlign:"right",color:T.txt2,whiteSpace:"nowrap",fontSize:12}}>{fmtCurr(stockMrpOf(state.salesItems,row.productName))}</td>
+                <td style={{padding:"5px 6px",width:100}}><input type="number" min="0" value={row.mrp!==undefined?row.mrp:""} placeholder={String(stockMrpOf(state.salesItems,row.productName)||"")} onChange={function(e){upRow(i,"mrp",e.target.value);}} style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none",boxSizing:"border-box"}}/></td>
                 <td style={{padding:"5px 6px"}}><input value={row.notes} onChange={function(e){upRow(i,"notes",e.target.value);}} placeholder="Optional" style={{width:"100%",padding:"6px 8px",border:"1px solid "+T.bdrS,borderRadius:6,fontSize:13,fontFamily:"inherit",outline:"none"}}/></td>
                 <td style={{padding:"5px 6px",width:36}}>{rows.length>1 && <button onClick={function(){rmRow(i);}} style={{background:"none",border:"none",color:T.red,cursor:"pointer",fontSize:16,padding:"2px"}}>x</button>}</td>
               </tr>
