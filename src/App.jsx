@@ -14,6 +14,13 @@ function stockRateOf(salesItems, productName) {
 function stockValueOf(salesItems, productName, qty) {
   return (Number(qty) || 0) * stockRateOf(salesItems, productName);
 }
+function persistInventoryItem(item) {
+  return fetch(SUPABASE_URL+"/rest/v1/inventory?id=eq."+item.id, {
+    method:"PATCH",
+    headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY,"Content-Type":"application/json","Prefer":"return=minimal"},
+    body: JSON.stringify({ current_stock: Number(item.currentStock)||0, last_updated: item.lastUpdated, updated_by: item.updatedBy })
+  }).catch(console.error);
+}
 function fetchPaged(path, opts) {
   const rel = String(path).replace(SUPABASE_URL + "/rest/v1/", "");
   const PAGE = 1000;
@@ -7023,7 +7030,7 @@ function StockReport({ state, toast }) {
   const outRows = [];
   (state.stockRequests||[]).forEach(function(r){
     if (!inR(r.date)) return;
-    if (!(r.stockStatus==="dispatched" || r.stockStatus==="delivered")) return;
+    if (!(r.status==="approved" || r.status==="partial")) return;
     (r.items||[]).forEach(function(it){
       const q = Number(it.approvedQty)||0;
       if (q<=0) return;
@@ -7356,7 +7363,7 @@ function StockRequest({ user, state, setState, toast }) {
 
   // Restore inventory when a dispatched request is cancelled/deleted
   const restoreInventory = async (req) => {
-    if (req.stockStatus!=="dispatched"&&req.stockStatus!=="delivered") return;
+    if (req.status!=="approved"&&req.status!=="partial") return;
     const approvedItems = (req.items||[]).filter(it=>Number(it.approvedQty)>0);
     if (!approvedItems.length) return;
     let restoredItems = [];
@@ -7396,7 +7403,7 @@ function StockRequest({ user, state, setState, toast }) {
     setState(p=>({...p, stockRequests:p.stockRequests.map(r=>r.id===req.id?updated:r)}));
     await DB.upsertStockRequest(updated).catch(console.error);
     await restoreInventory(req);
-    const restored = req.stockStatus==="dispatched"||req.stockStatus==="delivered";
+    const restored = req.status==="approved"||req.status==="partial";
     toast.show(restored
       ? "Request cancelled — stock restored to godown"
       : "Request cancelled");
@@ -7667,13 +7674,28 @@ function StockRequestsApproval({ user, state, setState, toast }) {
     setExpanded(req.id);
   };
 
+  const restoreApprovedStock = function(req) {
+    if (!(req.status==="approved"||req.status==="partial")) return;
+    const items = (req.items||[]).filter(function(it){ return Number(it.approvedQty)>0; });
+    if (!items.length) return;
+    const changed = [];
+    const newInv = (state.inventory||[]).map(function(inv){
+      const it = items.find(function(x){ return x.productName===inv.productName; });
+      if (!it) return inv;
+      const u = Object.assign({}, inv, { currentStock: Number(inv.currentStock||0)+Number(it.approvedQty), lastUpdated: today(), updatedBy: user.id });
+      changed.push(u);
+      return u;
+    });
+    setState(function(p){ return Object.assign({}, p, { inventory: newInv }); });
+    changed.forEach(function(u){ persistInventoryItem(u); });
+  };
   const approve = async (req, status) => {
     if (status==="rejected") {
       const updated = {...req, status:"rejected", approvedBy:user.id, approvedAt:new Date().toISOString()};
       setState(p=>({...p,stockRequests:p.stockRequests.map(r=>r.id===req.id?updated:r)}));
       await DB.upsertStockRequest(updated).catch(console.error);
       // Restore inventory if already dispatched
-      if (req.stockStatus==="dispatched"||req.stockStatus==="delivered") {
+      if (req.status==="approved"||req.status==="partial") {
         const approvedItems = (req.items||[]).filter(it=>Number(it.approvedQty)>0);
         setState(p=>({...p, inventory: p.inventory.map(inv=>{
           const item = approvedItems.find(it=>it.productName===inv.productName);
@@ -7713,11 +7735,22 @@ function StockRequestsApproval({ user, state, setState, toast }) {
     const updatedReq = {...req, items:approvedItems, status:finalStatus,
       approvedBy:user.id, approvedAt:new Date().toISOString()};
 
-    // On approval: just mark the request approved (stock deducted on DISPATCH)
+    // On approval: deduct approved quantities from inventory and mark the request approved
+    const deductItems = approvedItems.filter(it=>Number(it.approvedQty)>0);
+    const changedInv = [];
+    const newInvOnApprove = (state.inventory||[]).map(inv=>{
+      const it = deductItems.find(x=>x.productName===inv.productName);
+      if (!it) return inv;
+      const u = { ...inv, currentStock: Math.max(0, Number(inv.currentStock||0) - Number(it.approvedQty)), lastUpdated: today(), updatedBy: user.id };
+      changedInv.push(u);
+      return u;
+    });
     setState(p=>({
       ...p,
+      inventory: changedInv.length ? newInvOnApprove : p.inventory,
       stockRequests: p.stockRequests.map(r=>r.id===req.id?updatedReq:r),
     }));
+    changedInv.forEach(function(u){ persistInventoryItem(u); });
     await DB.upsertStockRequest(updatedReq).catch(console.error);
 
     toast.show(finalStatus==="approved"
@@ -7740,31 +7773,6 @@ function StockRequestsApproval({ user, state, setState, toast }) {
     if (newStatus==="dispatched" && req.stockStatus!=="dispatched") {
       const approvedItems = req.items.filter(it=>Number(it.approvedQty)>0);
       if (approvedItems.length>0) {
-        let savedInvItems = [];
-        // Use functional setState to get latest inventory state
-        setState(p=>{
-          const newInv = p.inventory.map(inv=>{
-            const item = approvedItems.find(it=>it.productName===inv.productName);
-            if (!item) return inv;
-            const updItem = {...inv,
-              currentStock: Math.max(0, Number(inv.currentStock||0) - Number(item.approvedQty)),
-              lastUpdated: today(), updatedBy: user.id
-            };
-            savedInvItems.push(updItem);
-            return updItem;
-          });
-          return {...p, inventory: newInv};
-        });
-        // Persist each affected item to DB
-        setTimeout(async ()=>{
-          for (const item of savedInvItems) {
-            await fetch(SUPABASE_URL+"/rest/v1/inventory", {
-              method:"POST",
-              headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY,"Content-Type":"application/json","Prefer":"resolution=merge-duplicates,return=representation"},
-              body:JSON.stringify({id:item.id,product_id:item.productId||item.id,product_name:item.productName||item.name,unit:item.unit||"pcs",current_stock:Number(item.currentStock)||0,pending_qty:0,min_stock:Number(item.minStock)||0,last_updated:today(),updated_by:user.id})
-            }).catch(e=>console.error("Inventory update failed:",e));
-          }
-        }, 100);
         // Create dispatch transactions
         const txs = approvedItems.map(it=>({
           id:"tx_disp_"+req.id+"_"+it.productName.split(" ").join("_")+"_"+Date.now(),
@@ -7774,7 +7782,7 @@ function StockRequestsApproval({ user, state, setState, toast }) {
         }));
         setState(p=>({...p, stockTransactions:[...(p.stockTransactions||[]),...txs]}));
         for (const tx of txs) await DB.upsertStockTransaction(tx).catch(console.error);
-        toast.show("🚚 Dispatched — "+approvedItems.reduce(function(s,i){return s+Number(i.approvedQty);},0)+" units deducted from godown");
+        toast.show("🚚 Dispatched — "+approvedItems.reduce(function(s,i){return s+Number(i.approvedQty);},0)+" units");
         return;
       }
     }
@@ -7824,7 +7832,7 @@ function StockRequestsApproval({ user, state, setState, toast }) {
                   <div style={{display:"flex",gap:6}}>
                     <Btn onClick={function(){if(isExp){setExpanded(null);}else{initEdit(req);}}} size="sm" variant="outline">{isExp?"Collapse":"Review"}</Btn>
                     <Btn onClick={function(){
-                      if(!confirm("Delete this request?")) return;
+                      if(!confirm("Delete this request?")) return; restoreApprovedStock(req);
                       setState(function(p){return Object.assign({},p,{stockRequests:p.stockRequests.filter(function(r){return r.id!==req.id;})});});
                       fetch(SUPABASE_URL+"/rest/v1/stock_requests?id=eq."+req.id,{method:"DELETE",headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY}}).catch(console.error);
                       toast.show("Deleted");
@@ -7911,7 +7919,7 @@ function StockRequestsApproval({ user, state, setState, toast }) {
                     <Badge color={statusColor(req.status)}>{req.status}</Badge>
                     <Badge color={statusColor(req.stockStatus||req.status)}>{statusIcon(req.stockStatus||req.status)} {req.stockStatus||req.status}</Badge>
                     <button onClick={function(){
-                      if(!confirm("Delete this request?")) return;
+                      if(!confirm("Delete this request?")) return; restoreApprovedStock(req);
                       setState(function(p){return Object.assign({},p,{stockRequests:p.stockRequests.filter(function(r){return r.id!==req.id;})});});
                       fetch(SUPABASE_URL+"/rest/v1/stock_requests?id=eq."+req.id,{method:"DELETE",headers:{"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+SUPABASE_ANON_KEY}}).catch(console.error);
                       toast.show("Deleted");
